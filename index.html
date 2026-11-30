@@ -36,6 +36,8 @@ textarea.in{min-height:84px;resize:vertical}
 .btn.p{background:var(--azul);border-color:var(--azul);color:#fff}.btn.p:hover{background:var(--azul2)}
 .btn.r{color:var(--rojo);border-color:#F3C4C4}.btn.r:hover{background:var(--rojof)}
 .btn.full{width:100%;padding:13px;margin-top:18px;font-size:16px}
+.gbtn{width:100%;padding:13px;margin-top:18px;font-size:16px;gap:10px}.gbtn svg{width:20px;height:20px}
+.o{display:flex;align-items:center;gap:10px;color:var(--ink3);font-size:13px;margin:18px 0 4px}.o::before,.o::after{content:'';flex:1;border-top:1px solid var(--line2)}
 .err{color:var(--rojo);font-size:14px;min-height:20px;margin-top:10px}
 .chk{display:flex;gap:8px;align-items:center;margin-top:14px;color:var(--ink2);font-size:14px}
 /* ---------- app ---------- */
@@ -180,6 +182,8 @@ select.in{padding:10px 12px;width:auto}
     <div class="marca"><div class="logo">A</div><b>CRM Achievers</b></div>
     <h1 id="aTit">Entrar</h1>
     <p id="aTxt">Escribe tu contraseña.</p>
+    <button class="btn gbtn" id="aGoogle" type="button"><svg viewBox="0 0 48 48" aria-hidden="true"><path fill="#FFC107" d="M43.6 20.5H42V20H24v8h11.3C33.7 32.7 29.2 36 24 36c-6.6 0-12-5.4-12-12s5.4-12 12-12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 12.9 4 4 12.9 4 24s8.9 20 20 20 20-8.9 20-20c0-1.3-.1-2.4-.4-3.5z"/><path fill="#FF3D00" d="M6.3 14.7l6.6 4.8C14.7 15.1 19 12 24 12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 16.3 4 9.7 8.3 6.3 14.7z"/><path fill="#4CAF50" d="M24 44c5.2 0 9.9-2 13.4-5.2l-6.2-5.2C29.2 35.1 26.7 36 24 36c-5.2 0-9.6-3.3-11.3-7.9l-6.5 5C9.5 39.6 16.2 44 24 44z"/><path fill="#1976D2" d="M43.6 20.5H42V20H24v8h11.3c-.8 2.2-2.2 4.2-4.1 5.6l6.2 5.2C37 39.2 44 34 44 24c0-1.3-.1-2.4-.4-3.5z"/></svg>Entrar con Google</button>
+    <div class="o" id="aO">o con la contraseña del equipo</div>
     <div id="aCampos"></div>
     <label class="chk"><input type="checkbox" id="aRecordar" checked> Mantener la sesión en este dispositivo (30 días)</label>
     <button class="btn p full" id="aBtn" type="submit">Entrar</button>
@@ -207,11 +211,16 @@ select.in{padding:10px 12px;width:auto}
 <div id="velo" hidden></div>
 <aside id="ficha" hidden></aside>
 
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
 <script>
 (() => {
 const API = 'https://uvodcmmehtghkbwadzlq.supabase.co/rest/v1/rpc/';
 const KEY = 'sb_publishable_CLYuajCg_s7EcEQDBkKyNQ__j2Wg_t3';
 const LS = 'crm-achievers-v2-sesion';
+const sb = window.supabase ? window.supabase.createClient('https://uvodcmmehtghkbwadzlq.supabase.co', KEY,
+  { auth: { flowType:'pkce', detectSessionInUrl:true, persistSession:true, autoRefreshToken:true, storageKey:'crm-achievers-google' } }) : null;
+let jwt = null, yo = null;
+if (sb) sb.auth.onAuthStateChange((ev, s) => { jwt = s ? s.access_token : null; });
 
 const ETAPAS = ['Lead','Contactado','Reunión','Propuesta','Negociación','Ganado','Perdido','Pausado'];
 const ESTADOS_C = ['Por contactar','Conectado en LinkedIn','Contactado','En conversación','Reunión agendada','Aliado','Pausado'];
@@ -236,7 +245,7 @@ const nid = p => p + '_' + Date.now().toString(36) + Math.random().toString(36).
 function toast(t){ const d = document.createElement('div'); d.className='toast'; d.textContent=t; document.body.appendChild(d); setTimeout(()=>d.remove(),2600); }
 
 async function rpc(f, body){
-  const r = await fetch(API + f, { method:'POST', headers:{ apikey:KEY, 'Content-Type':'application/json' }, body: JSON.stringify(body||{}) });
+  const r = await fetch(API + f, { method:'POST', headers: Object.assign({ apikey:KEY, 'Content-Type':'application/json' }, jwt ? { Authorization:'Bearer ' + jwt } : {}), body: JSON.stringify(body||{}) });
   const t = await r.text(); let j; try { j = JSON.parse(t); } catch { j = t; }
   if(!r.ok){ const m = (j && j.message) || 'error'; const e = new Error(m); e.codigo = m; throw e; }
   return j;
@@ -257,7 +266,30 @@ function codigoInicio(){
   try { return sessionStorage.getItem('crm-codigo'); } catch { return null; }
 }
 
+async function entrarGoogle(){
+  $('#aErr').textContent = '';
+  if (!sb) return $('#aErr').textContent = 'No cargó el ingreso con Google. Recarga la página.';
+  const { error } = await sb.auth.signInWithOAuth({ provider:'google', options:{ redirectTo: location.origin + location.pathname, queryParams:{ prompt:'select_account' } } });
+  if (error) $('#aErr').textContent = 'El ingreso con Google todavía no está activado.';
+}
+async function iniciarGoogle(){
+  if (!sb) return false;
+  let s = null;
+  try { s = (await sb.auth.getSession()).data.session; } catch {}
+  if (location.search.includes('code=') || location.hash.includes('error')) history.replaceState(null,'',location.pathname);
+  if (!s) return false;
+  jwt = s.access_token;
+  try { yo = await rpc('acrm_yo'); } catch { yo = null; }
+  if (yo && yo.autorizado) { await cargar(); entrarApp(); return true; }
+  const c = yo && yo.correo ? yo.correo : 'con la que entraste';
+  await sb.auth.signOut(); jwt = null; yo = null;
+  $('#aErr').textContent = `La cuenta ${c} no tiene acceso a este CRM. Pídele a Daniel que la agregue.`;
+  return false;
+}
+
 async function iniciar(){
+  $('#aGoogle').onclick = entrarGoogle;
+  try { if (await iniciarGoogle()) return; } catch(e){ $('#aErr').textContent = 'No se pudo entrar con Google: ' + e.message; }
   const t = leerToken();
   if (t) { token = t; try { await cargar(); return entrarApp(); } catch(e){ borrarToken(); } }
   let configurada = true;
@@ -297,7 +329,7 @@ async function cargar(){
   regs = d; marcarRed(true);
 }
 async function refrescar(){
-  if (!token || document.hidden || !$('#ficha').hidden) return;
+  if (!(token || jwt) || document.hidden || !$('#ficha').hidden) return;
   try { await cargar(); pintar(); } catch(e){ if (e.codigo === 'sesion_invalida') salir(); else marcarRed(false); }
 }
 setInterval(refrescar, 60000);
@@ -312,7 +344,7 @@ async function borrar(id){
   await rpc('acrm_borrar', { p_token: token, p_id: id });
   regs = regs.filter(x => x.id !== id && !(x.tipo === 'actividad' && x.datos.ref === id));
 }
-async function salir(){ try { if (token) await rpc('acrm_salir', { p_token: token }); } catch {} borrarToken(); location.reload(); }
+async function salir(){ try { if (token) await rpc('acrm_salir', { p_token: token }); } catch {} try { if (sb && jwt) await sb.auth.signOut(); } catch {} borrarToken(); location.reload(); }
 
 /* ================= Datos ================= */
 const deTipo = t => regs.filter(r => r.tipo === t);
@@ -485,7 +517,7 @@ function vAgenda(){
 /* ----- Ajustes ----- */
 function vAjustes(){
   $('#vista').innerHTML = `<h2 class="t">Ajustes</h2><p class="sub">Contraseña, copia de los datos y sesión.</p>
-  <div class="grid2"><form class="panel" id="fCl"><h3>🔒 Cambiar contraseña</h3>
+  <div class="grid2">${token ? '' : `<div class="panel"><h3>🔒 Tu acceso</h3><p style="color:var(--ink2)">Entraste con Google como <b>${esc(yo && yo.correo)}</b>.</p><p style="color:var(--ink3);font-size:13px">Solo entran los correos que Daniel autorizó. Si alguien sale del equipo, se le quita el acceso y no vuelve a entrar.</p></div>`}<form class="panel" id="fCl" ${token ? '' : 'hidden'}><h3>🔒 Cambiar contraseña</h3>
     <label class="l">Contraseña actual</label><input class="in" type="password" id="k0" required>
     <label class="l">Contraseña nueva (mínimo 6)</label><input class="in" type="password" id="k1" required minlength="6">
     <label class="l">Repite la nueva</label><input class="in" type="password" id="k2" required minlength="6">
