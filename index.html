@@ -214,10 +214,10 @@ select.in{padding:10px 12px;width:auto}
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
 <script>
 (() => {
-const API = 'https://uvodcmmehtghkbwadzlq.supabase.co/rest/v1/rpc/';
-const KEY = 'sb_publishable_CLYuajCg_s7EcEQDBkKyNQ__j2Wg_t3';
+const API = 'https://nqffgrcudhqelccmtjhr.supabase.co/rest/v1/rpc/';
+const KEY = 'sb_publishable_TfP78saxFUAUyvG8Jji_aw_Pd2cltVQ';
 const LS = 'crm-achievers-v2-sesion';
-const sb = window.supabase ? window.supabase.createClient('https://uvodcmmehtghkbwadzlq.supabase.co', KEY,
+const sb = window.supabase ? window.supabase.createClient('https://nqffgrcudhqelccmtjhr.supabase.co', KEY,
   { auth: { flowType:'pkce', detectSessionInUrl:true, persistSession:true, autoRefreshToken:true, storageKey:'crm-achievers-google' } }) : null;
 let jwt = null, yo = null;
 if (sb) sb.auth.onAuthStateChange((ev, s) => { jwt = s ? s.access_token : null; });
