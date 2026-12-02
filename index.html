@@ -363,22 +363,29 @@ const DOM_GEN = new Set(['gmail.com','googlemail.com','hotmail.com','outlook.com
 function clavesEmp(r){
   const base = String(r.datos.nombre || '').split('(')[0];
   const partes = base.split(/[·|\/–—]| - /).map(s => sinTildes(s).trim()).filter(s => s.length >= 3);
-  const res = partes.map(p => new RegExp('(^|[^a-z0-9])' + escRe(p) + '($|[^a-z0-9])'));
+  // Además del nombre completo, la primera palabra si es distintiva (p. ej. «TIBA Colombia» → «tiba»)
+  const GENERICAS = new Set(['camara','comercio','banco','grupo','universidad','secretaria','fundacion','colombia','empresa','instituto','asociacion','corporacion','compania','alcaldia','ministerio','uniandes','achievers','digital','para','desarrollo','economico','educacion','continua','especial','servicios','consultores','la','el','los','las']);
+  const primeras = partes.map(p => p.split(/\s+/)[0]).filter(w => w.length >= 4 && !GENERICAS.has(w) && !partes.includes(w));
+  const res = [...partes, ...primeras].map(p => new RegExp('(^|[^a-z0-9])' + escRe(p) + '($|[^a-z0-9])'));
+  // Palabras que pueden aparecer en el dominio de los invitados (tibagroup.com, puntoscolombia.com, mantu.com…)
+  const palDom = [...new Set(partes.flatMap(p => p.split(/\s+/)))].filter(w => w.length >= 4 && !GENERICAS.has(w));
   const doms = new Set((String(r.datos.contactos || '') + ' ' + String(r.datos.notas || '')).match(/[\w.+-]+@([\w-]+\.[\w.-]+)/g)?.map(m => m.split('@')[1].toLowerCase()).filter(d => !DOM_GEN.has(d)) || []);
-  return { res, doms };
+  return { res, doms, palDom };
 }
 function gcIndexar(){
   GC.porEmp = new Map();
   if (!GC.eventos.length) return;
   const txt = GC.eventos.map(e => sinTildes(e.titulo + ' ' + e.desc + ' ' + e.lugar));
   deTipo('empresa').forEach(r => {
-    const { res, doms } = clavesEmp(r); if (!res.length && !doms.size) return;
-    const l = GC.eventos.filter((e, i) => res.some(x => x.test(txt[i])) || e.doms.some(d => doms.has(d)));
+    const { res, doms, palDom } = clavesEmp(r); if (!res.length && !doms.size) return;
+    const l = GC.eventos.filter((e, i) => res.some(x => x.test(txt[i])) || e.doms.some(d => doms.has(d) || (!DOM_GEN.has(d) && palDom.some(w => d.split('.')[0].includes(w)))));
     if (l.length) GC.porEmp.set(r.id, l);
   });
 }
 const evDe = id => GC.porEmp.get(id) || [];
-function proxEv(id){ const h = hoyISO(); return evDe(id).find(e => e.fecha >= h); }
+const ahoraHM = () => new Date().toLocaleTimeString('en-GB', { timeZone:'America/Bogota', hour:'2-digit', minute:'2-digit' });
+function proxEv(id){ const h = hoyISO(), m = ahoraHM(); return evDe(id).find(e => e.fecha > h || (e.fecha === h && (!e.hora || e.hora >= m))); }
+function hoyEv(id){ const h = hoyISO(); return evDe(id).filter(e => e.fecha === h).pop(); }
 function evAct(a){ // evento del calendario que corresponde a una reunión del CRM (mismo día y misma empresa)
   if (!a.datos.fecha) return null;
   if (a.datos.ref && GC.porEmp.has(a.datos.ref)) return evDe(a.datos.ref).find(e => e.fecha === a.datos.fecha) || null;
@@ -410,7 +417,8 @@ function calEmp(r, corto){
   const d = r.datos, al = alertaPaso(r);
   if (al) return `<span class="cal rojo">⚠️ ${esc(al)}</span>${GC.cargado ? `<a class="agendar" href="${esc(linkAgendar('Achievers · ' + d.nombre, d.proximo_paso, ''))}" target="_blank" rel="noopener">Agendar</a>` : ''}`;
   if (!GC.cargado) return d.proxima_fecha ? `<span class="cal sin">📅 ${fDia(d.proxima_fecha)}</span>` : '';
-  const ev = proxEv(r.id);
+  const ev = proxEv(r.id), hoyR = hoyEv(r.id);
+  if (!ev && hoyR) return `<a class="cal ok" href="${esc(hoyR.link)}" target="_blank" rel="noopener" title="${esc(hoyR.titulo)}">✓ Reunión hoy ${hoyR.hora ? hora12(hoyR.hora) : ''}</a>`;
   if (ev) return `<a class="cal ok" href="${esc(ev.link)}" target="_blank" rel="noopener" title="${esc(ev.titulo)}">✓ En Calendar · ${fDia(ev.fecha)}${ev.hora ? ' ' + hora12(ev.hora) : ''}</a>`;
   if (!d.proximo_paso && !d.proxima_fecha) return '';
   return `<span class="cal falta">Falta agendar${d.proxima_fecha ? ' · ' + fDia(d.proxima_fecha) : ''}</span><a class="agendar" href="${esc(linkAgendar('Achievers · ' + d.nombre, d.proximo_paso, d.proxima_fecha))}" target="_blank" rel="noopener">${corto ? 'Agendar' : 'Agendar en Calendar'}</a>`;
@@ -551,7 +559,7 @@ function vInicio(){
   const acts = deTipo('actividad').filter(a => !a.datos.hecho);
   const conv = deTipo('contacto').filter(r => ['En conversación','Reunión agendada'].includes(r.datos.estado)).sort((a,b) => a.datos.nombre.localeCompare(b.datos.nombre));
   const porActualizar = activas.filter(r => alertaPaso(r));
-  const porAgendar = GC.cargado ? activas.filter(r => !proxEv(r.id) && !alertaPaso(r) && (r.datos.proximo_paso || r.datos.proxima_fecha)) : [];
+  const porAgendar = GC.cargado ? activas.filter(r => !proxEv(r.id) && !hoyEv(r.id) && !alertaPaso(r) && (r.datos.proximo_paso || r.datos.proxima_fecha)) : [];
   const criticas = deTipo('empresa').filter(r => r.datos.prioridad === 'Crítica').sort((a,b)=>(a.datos.proxima_fecha||'9').localeCompare(b.datos.proxima_fecha||'9'));
   const cuenta = {}; deTipo('empresa').filter(r => r.datos.ciclo !== 'Base fría').forEach(r => cuenta[r.datos.etapa] = (cuenta[r.datos.etapa]||0) + 1);
   const max = Math.max(1, ...Object.values(cuenta));
