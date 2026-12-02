@@ -260,7 +260,6 @@ a.agendar{font-size:13px;font-weight:600;margin-left:6px;white-space:nowrap}
 <aside id="ficha" hidden></aside>
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
-<script src="https://accounts.google.com/gsi/client" async defer></script>
 <script>
 (() => {
 const API = 'https://nqffgrcudhqelccmtjhr.supabase.co/rest/v1/rpc/';
@@ -315,88 +314,33 @@ function pintarPerfil(){
   const q = quienSoy(), ini = (q.nombre || 'A').trim().charAt(0).toUpperCase();
   $('#pAv').textContent = ini; $('#pNom').textContent = q.nombre.split(' ')[0];
   const m = $('#pMenu');
-  const cal = !GC.token ? `<p>Conéctalo para ver qué reuniones ya están en el calendario y cuáles faltan por agendar.</p><button class="btn full" style="margin-top:4px" id="pCal">📅 Conectar Google Calendar</button>`
-    : `<p>${GC.error ? '⚠️ ' + esc(GC.error) : `Conectado · ${GC.eventos.length} eventos leídos`}</p>
-       <div class="calsel">${GC.cals.map(c => `<label><input type="checkbox" data-cal="${esc(c.id)}" ${(GC.sel||[]).includes(c.id)?'checked':''}> ${esc(c.summary)}${c.primary?' (principal)':''}</label>`).join('')}</div>
-       <div class="fila" style="margin-top:8px"><button class="btn mini" id="pCalR">Actualizar</button><button class="btn mini" id="pCalX">Desconectar</button></div>`;
+  const alc = GC.alcance === 'todas' ? 'Ves todas las reuniones del calendario de Achievers Lab.' : GC.alcance === 'mias' ? 'Ves las reuniones del calendario de Achievers Lab en las que tú también estás invitado.' : 'Entra con tu correo de Google para ver tus reuniones del calendario de Achievers Lab.';
+  const cal = `<p>${alc}</p><p style="font-size:13px;color:var(--ink3)">${GC.error ? '⚠️ ' + esc(GC.error) : GC.actualizado ? 'Última actualización del calendario: ' + new Date(GC.actualizado).toLocaleString('es-CO',{day:'numeric',month:'short',hour:'numeric',minute:'2-digit'}) + ' · ' + GC.eventos.length + ' reuniones' : 'El calendario todavía no se ha conectado.'}</p>`;
   m.innerHTML = `<div class="quien"><span class="av">${esc(ini)}</span><div style="min-width:0"><b>${esc(q.nombre)}</b><small>${esc(q.correo)}</small></div></div>
     <p style="margin:12px 0 0"><span class="cal ${enLinea?'ok':'falta'}">${enLinea?'● Conectado a la base':'● Sin conexión'}</span></p>
-    <hr><h5>📅 Google Calendar</h5>${cal}
+    <hr><h5>📅 Calendario de Achievers Lab</h5>${cal}
     <hr><button class="btn r full" style="margin-top:0" id="pSalir">Cerrar sesión</button>
     <p style="margin:10px 0 0;font-size:13px;color:var(--ink3)">${q.google ? 'Para entrar con otro correo, cierra sesión y elige la otra cuenta en Google.' : 'Para entrar con tu correo, cierra sesión y usa «Entrar con Google».'}</p>`;
   $('#pSalir').onclick = salir;
-  if ($('#pCal')) $('#pCal').onclick = gcConectar;
-  if ($('#pCalR')) $('#pCalR').onclick = async () => { await gcCargar(); pintar(); };
-  if ($('#pCalX')) $('#pCalX').onclick = () => { gcOlvidar(); pintar(); };
-  m.querySelectorAll('[data-cal]').forEach(c => c.onchange = async () => {
-    GC.sel = [...m.querySelectorAll('[data-cal]:checked')].map(x => x.dataset.cal);
-    try { localStorage.setItem(GCK + '-sel', JSON.stringify(GC.sel)); } catch {}
-    await gcCargar(); pintar();
-  });
 }
 $('#pBtn').onclick = e => { e.stopPropagation(); const m = $('#pMenu'); m.hidden = !m.hidden; $('#pBtn').setAttribute('aria-expanded', String(!m.hidden)); if (!m.hidden) pintarPerfil(); };
 document.addEventListener('click', e => { if (!e.target.closest('.perfil')) $('#pMenu').hidden = true; });
 
-/* ================= Google Calendar (solo lectura) ================= */
-const GCK = 'crm-achievers-gcal';
-const GC = { token:null, exp:0, cals:[], sel:null, eventos:[], cargado:false, error:'', porEmp:new Map() };
-function gcLeer(){
-  try { const o = JSON.parse(sessionStorage.getItem(GCK) || 'null'); if (o && o.exp > Date.now() + 60000) { GC.token = o.token; GC.exp = o.exp; } } catch {}
-  try { GC.sel = JSON.parse(localStorage.getItem(GCK + '-sel') || 'null'); } catch {}
-}
-function gcOlvidar(){
-  try { if (GC.token && window.google && google.accounts && google.accounts.oauth2) google.accounts.oauth2.revoke(GC.token, () => {}); } catch {}
-  GC.token = null; GC.cargado = false; GC.eventos = []; GC.cals = []; GC.porEmp = new Map();
-  try { sessionStorage.removeItem(GCK); } catch {}
-}
-function gcConectar(){
-  if (!(window.google && google.accounts && google.accounts.oauth2)) return toast('Google todavía está cargando. Intenta en unos segundos.');
-  const q = quienSoy();
-  const c = google.accounts.oauth2.initTokenClient({
-    client_id: GCLIENT, scope: 'https://www.googleapis.com/auth/calendar.readonly',
-    login_hint: q.google ? q.correo : '',
-    callback: async r => {
-      if (r.error || !r.access_token) return toast('No se conectó Google Calendar');
-      GC.token = r.access_token; GC.exp = Date.now() + (Number(r.expires_in || 3600) - 60) * 1000;
-      try { sessionStorage.setItem(GCK, JSON.stringify({ token: GC.token, exp: GC.exp })); } catch {}
-      await gcCargar(); pintar(); toast('Google Calendar conectado');
-    },
-    error_callback: () => toast('No se conectó Google Calendar')
-  });
-  c.requestAccessToken();
-}
-async function gapi(path){
-  const r = await fetch('https://www.googleapis.com/calendar/v3/' + path, { headers: { Authorization: 'Bearer ' + GC.token } });
-  if (r.status === 401) { gcOlvidar(); throw new Error('La conexión con Calendar venció. Vuelve a conectarlo.'); }
-  if (!r.ok) throw new Error('Calendar respondió ' + r.status);
-  return r.json();
-}
+/* ================= Calendario de Achievers Lab ================= */
+// Las reuniones llegan desde la cuenta achieverslab@ (Apps Script) a la base del CRM.
+// La base solo entrega las reuniones donde la persona está invitada (o todas, si tiene «ve_todo»).
+const GC = { eventos:[], cargado:false, error:'', alcance:'', actualizado:'', porEmp:new Map() };
+const fechaBog = d => d.toLocaleDateString('en-CA', { timeZone:'America/Bogota' });
+const horaBog = d => d.toLocaleTimeString('en-GB', { timeZone:'America/Bogota', hour:'2-digit', minute:'2-digit' });
 async function gcCargar(){
-  if (!GC.token) return;
   try {
-    const cl = await gapi('users/me/calendarList?minAccessRole=reader&fields=items(id,summary,primary)');
-    GC.cals = (cl.items || []).sort((a,b) => (b.primary?1:0) - (a.primary?1:0) || a.summary.localeCompare(b.summary));
-    if (!GC.sel || !GC.sel.some(id => GC.cals.find(c => c.id === id))) GC.sel = GC.cals.filter(c => c.primary || /achiever|innova/i.test(c.summary)).map(c => c.id);
-    const min = new Date(); min.setDate(min.getDate() - 90); const max = new Date(); max.setDate(max.getDate() + 180);
-    const vistos = new Map();
-    for (const id of GC.sel) {
-      let pt = '';
-      do {
-        const j = await gapi(`calendars/${encodeURIComponent(id)}/events?singleEvents=true&orderBy=startTime&maxResults=2500&timeMin=${encodeURIComponent(min.toISOString())}&timeMax=${encodeURIComponent(max.toISOString())}&fields=nextPageToken,items(id,iCalUID,status,summary,description,location,start,end,htmlLink,attendees(email))${pt ? '&pageToken=' + pt : ''}`);
-        (j.items || []).forEach(e => {
-          if (e.status === 'cancelled' || !e.start) return;
-          const ini = e.start.dateTime || e.start.date || '';
-          const k = (e.iCalUID || e.id) + ini;
-          if (vistos.has(k)) return;
-          vistos.set(k, { id: e.id, titulo: e.summary || '(sin título)', desc: e.description || '', lugar: e.location || '', fecha: ini.slice(0,10), hora: e.start.dateTime ? ini.slice(11,16) : '', link: e.htmlLink,
-            doms: (e.attendees || []).map(a => (a.email || '').split('@')[1] || '').filter(Boolean) });
-        });
-        pt = j.nextPageToken || '';
-      } while (pt);
-    }
-    GC.eventos = [...vistos.values()].sort((a,b) => (a.fecha + a.hora).localeCompare(b.fecha + b.hora));
-    GC.cargado = true; GC.error = '';
-  } catch(e) { GC.error = e.message; GC.cargado = !!GC.eventos.length; }
+    const j = await rpc('acrm_eventos', { p_token: token });
+    GC.alcance = j.alcance; GC.actualizado = j.actualizado || '';
+    GC.eventos = (j.eventos || []).map(e => { const d = new Date(e.inicio); return { id:e.id, titulo:e.titulo || '(sin título)', desc:e.desc || '', lugar:e.lugar || '',
+      fecha: e.todo_dia ? String(e.inicio).slice(0,10) : fechaBog(d), hora: e.todo_dia ? '' : horaBog(d), link:e.link,
+      doms: (e.asistentes || []).map(a => a.split('@')[1] || '').filter(Boolean) }; });
+    GC.cargado = GC.alcance !== 'contrasena'; GC.error = '';
+  } catch(e) { GC.error = 'No se pudo leer el calendario.'; }
   gcIndexar();
 }
 const sinTildes = s => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
@@ -433,7 +377,7 @@ function linkAgendar(titulo, detalle, fecha, hora){
   if (fecha && hora) { const [H,M] = hora.split(':').map(Number); const f = ymd(fecha); const fin = String(Math.min(H+1,23)).padStart(2,'0') + String(M).padStart(2,'0'); dates = `&dates=${f}T${String(H).padStart(2,'0')}${String(M).padStart(2,'0')}00/${f}T${fin}00&ctz=America/Bogota`; }
   else if (fecha) { const d = new Date(fecha + 'T12:00:00'); d.setDate(d.getDate() + 1); const s = d.toISOString().slice(0,10); dates = `&dates=${ymd(fecha)}/${ymd(s)}`; }
   const q = quienSoy();
-  return `https://calendar.google.com/calendar/render?action=TEMPLATE&text=${encodeURIComponent(titulo)}&details=${encodeURIComponent(detalle || '')}${dates}${q.google && q.correo ? '&authuser=' + encodeURIComponent(q.correo) : ''}`;
+  return `https://calendar.google.com/calendar/render?action=TEMPLATE&text=${encodeURIComponent(titulo)}&details=${encodeURIComponent(detalle || '')}&add=achieverslab%40innova-digital.com${dates}${q.google && q.correo ? '&authuser=' + encodeURIComponent(q.correo) : ''}`;
 }
 // Estado de calendario de una empresa: agendada en Calendar, falta agendar o sin próximo paso
 function calEmp(r, corto){
@@ -523,10 +467,9 @@ async function iniciar(){
   }
 }
 function entrarApp(){
-  $('#acceso').hidden = true; $('#app').hidden = false; gcLeer(); pintarPerfil(); pintar();
-  if (GC.token) gcCargar().then(pintar);
+  $('#acceso').hidden = true; $('#app').hidden = false; pintarPerfil(); pintar();
+  gcCargar().then(pintar);
 }
-setInterval(() => { if (GC.token && !document.hidden && $('#ficha').hidden) gcCargar().then(pintar); }, 5 * 60000);
 
 async function cargar(){
   const d = await rpc('acrm_datos', { p_token: token });
@@ -534,7 +477,7 @@ async function cargar(){
 }
 async function refrescar(){
   if (!(token || jwt) || document.hidden || !$('#ficha').hidden) return;
-  try { await cargar(); pintar(); } catch(e){ if (e.codigo === 'sesion_invalida') salir(); else marcarRed(false); }
+  try { await cargar(); await gcCargar(); pintar(); } catch(e){ if (e.codigo === 'sesion_invalida') salir(); else marcarRed(false); }
 }
 setInterval(refrescar, 60000);
 document.addEventListener('visibilitychange', refrescar);
@@ -548,7 +491,7 @@ async function borrar(id){
   await rpc('acrm_borrar', { p_token: token, p_id: id });
   regs = regs.filter(x => x.id !== id && !(x.tipo === 'actividad' && x.datos.ref === id));
 }
-async function salir(){ gcOlvidar(); try { localStorage.removeItem(GCK + '-sel'); } catch {} try { if (token) await rpc('acrm_salir', { p_token: token }); } catch {} try { if (sb && jwt) await sb.auth.signOut(); } catch {} borrarToken(); location.reload(); }
+async function salir(){ try { if (token) await rpc('acrm_salir', { p_token: token }); } catch {} try { if (sb && jwt) await sb.auth.signOut(); } catch {} borrarToken(); location.reload(); }
 
 /* ================= Datos ================= */
 const deTipo = t => regs.filter(r => r.tipo === t);
@@ -575,13 +518,10 @@ const esActiva = r => ACTIVOS.includes(r.datos.ciclo) && !['Perdido','Pausado'].
 function filaEmpCorta(r){ const d = r.datos; return `<div class="item" data-id="${r.id}"><div class="it"><b>${esc(d.nombre)}</b>
   <div class="fila" style="gap:6px;margin-top:4px">${chip(d.etapa)}${chip(d.prioridad,'pr')}${d.responsable?`<span class="chip">👤 ${esc(d.responsable)}</span>`:''}</div>
   ${d.proximo_paso ? `<span>${esc(d.proximo_paso.slice(0,140))}</span>` : ''}<div class="calrow">${calEmp(r)}</div></div></div>`; }
-function filaVencida(a){ const d = a.datos; return `<div class="ag"><input type="checkbox" data-ok="${a.id}" title="Marcar como hecha">
-  <span class="h">${fDia(d.fecha)}</span><div class="it" data-act="${a.id}"><b>${esc(d.titulo)}</b><span>${esc(d.tipo)}${d.hora?' · '+hora12(d.hora):''} · ${esc(d.ref?nombreRef(d.ref):'Equipo Achievers')}</span></div></div>`; }
 function vInicio(){
   const h = hoyISO(), fi = est.ini;
   const activas = deTipo('empresa').filter(esActiva).sort((a,b) => ordPr(a.datos.prioridad) - ordPr(b.datos.prioridad) || a.datos.nombre.localeCompare(b.datos.nombre));
   const acts = deTipo('actividad').filter(a => !a.datos.hecho);
-  const vencidas = acts.filter(a => a.datos.fecha && a.datos.fecha < h).sort((a,b) => b.datos.fecha.localeCompare(a.datos.fecha));
   const conv = deTipo('contacto').filter(r => ['En conversación','Reunión agendada'].includes(r.datos.estado)).sort((a,b) => a.datos.nombre.localeCompare(b.datos.nombre));
   const porAgendar = GC.cargado ? activas.filter(r => !proxEv(r.id) && (r.datos.proximo_paso || r.datos.proxima_fecha)) : [];
   const criticas = deTipo('empresa').filter(r => r.datos.prioridad === 'Crítica').sort((a,b)=>(a.datos.proxima_fecha||'9').localeCompare(b.datos.proxima_fecha||'9'));
@@ -594,22 +534,21 @@ function vInicio(){
   const kpi = (k, t, n, s, color) => `<button class="kpi clic ${fi.k===k?'on':''}" data-k="${k}"><small>${t}</small><b${color?` style="color:${color}"`:''}>${n}</b><span>${s}</span><em>${fi.k===k?'Ocultar ▲':'Ver ▼'}</em></button>`;
   const detalles = {
     activas: ['Cuentas activas', activas.map(filaEmpCorta).join('') || '<div class="vacio">No hay cuentas activas.</div>'],
-    vencidas: ['Vencidas sin marcar', (vencidas.map(filaVencida).join('') || '<div class="vacio">Nada vencido. 🎉</div>') + '<p style="color:var(--ink3);font-size:13px;margin:8px 0 0">Marca la casilla si ya pasó. Si no se hizo, ábrela y cámbiale la fecha.</p>'],
     conv: ['Contactos en conversación', conv.map(r => `<div class="item" data-id="${r.id}"><div class="it"><b>${esc(r.datos.nombre)}</b><div class="fila" style="gap:6px;margin-top:4px">${chip(r.datos.estado)}${chip(r.datos.prioridad,'pr')}</div>${r.datos.proximo_paso?`<span>${esc(r.datos.proximo_paso)}</span>`:''}</div></div>`).join('') || '<div class="vacio">Ningún contacto en conversación.</div>'],
+    semana: ['Reuniones de esta semana', semana.map(e => { const r = empDeEv(e); return `<a class="evc" style="display:block;text-decoration:none;color:inherit" href="${esc(e.link)}" target="_blank" rel="noopener"><b>${esc(e.titulo)}</b><span>${fLarga(e.fecha)}${e.hora?' · '+hora12(e.hora):''}${r?' · '+esc(r.datos.nombre):''}</span></a>`; }).join('') || '<div class="vacio">No hay reuniones esta semana.</div>'],
     agendar: ['Por agendar en Google Calendar', porAgendar.map(filaEmpCorta).join('') || '<div class="vacio">Todo lo que tiene próximo paso ya está en Calendar.</div>']
   };
   $('#vista').innerHTML = `
     <h2 class="t">Inicio</h2><p class="sub">${fLarga(h)}</p>
-    ${GC.token ? '' : `<div class="aviso">📅 Conecta Google Calendar para ver tus reuniones aquí y saber cuáles faltan por agendar. <button class="btn mini p" id="iCal">Conectar Google Calendar</button></div>`}
     <div class="kpis">
       ${kpi('activas','Cuentas activas',activas.length,'Ahora y recompra 2027-1')}
-      ${kpi('vencidas','Vencidas sin marcar',vencidas.length,'reuniones o tareas que ya pasaron', vencidas.length ? 'var(--rojo)' : '')}
       ${kpi('conv','Contactos en conversación',conv.length,'en conversación o con reunión')}
+      ${GC.cargado ? kpi('semana','Reuniones esta semana',semana.length,'en el calendario de Achievers Lab') : ''}
       ${GC.cargado ? kpi('agendar','Por agendar en Calendar',porAgendar.length,'cuentas activas sin reunión en Calendar', porAgendar.length ? '#B45309' : '') : ''}
     </div>
     ${fi.k && detalles[fi.k] ? `<div class="panel detalle"><h3>${detalles[fi.k][0]}</h3>${detalles[fi.k][1]}</div>` : ''}
     <div class="grid2">
-      <div class="panel"><h3>📅 Esta semana en Google Calendar</h3>${!GC.cargado ? `<div class="vacio">Las reuniones se manejan en Google Calendar. ${GC.token ? 'Cargando…' : 'Conéctalo para verlas aquí.'}</div>` :
+      <div class="panel"><h3>📅 Esta semana · calendario de Achievers Lab</h3>${!GC.cargado ? `<div class="vacio">${GC.alcance === 'contrasena' ? 'Entra con tu correo de Google para ver tus reuniones.' : GC.error || 'Cargando el calendario…'}</div>` :
         (semana.map(e => { const r = empDeEv(e), dt = new Date(e.fecha + 'T12:00:00'); return `<div class="item" ${r?`data-id="${r.id}"`:`data-link="${esc(e.link)}"`}><div class="fecha ${e.fecha===h?'hoy':''}"><small>${dt.toLocaleDateString('es-CO',{month:'short'})}</small><b>${dt.getDate()}</b></div>
           <div class="it"><b>${esc(e.titulo)}</b><span>${e.hora ? hora12(e.hora) : 'Todo el día'}${r ? ' · ' + esc(r.datos.nombre) : ''}</span></div></div>`; }).join('') || '<div class="vacio">Nada en el calendario en los próximos 7 días.</div>')}
         ${tareas.length ? `<h3 style="margin-top:18px">✅ Tareas de la semana</h3>${tareas.map(itemAct).join('')}` : ''}</div>
@@ -626,7 +565,6 @@ function vInicio(){
   $('#vista').querySelectorAll('[data-link]').forEach(el => el.onclick = () => window.open(el.dataset.link, '_blank', 'noopener'));
   $('#vista').querySelectorAll('[data-k]').forEach(el => el.onclick = () => { fi.k = fi.k === el.dataset.k ? '' : el.dataset.k; vInicio(); });
   $('#vista').querySelectorAll('[data-ok]').forEach(el => el.onchange = async () => { const a = porId(el.dataset.ok); a.datos.hecho = el.checked; try { await guardar(a); toast('Marcada como hecha'); } catch {} vInicio(); });
-  if ($('#iCal')) $('#iCal').onclick = gcConectar;
 }
 function itemAct(a){
   const d = a.datos, h = hoyISO(), dt = new Date(d.fecha + 'T12:00:00');
@@ -658,7 +596,6 @@ function vEmpresas(){
     <div class="fila"><h2 class="t esp">Empresas</h2>
       <div class="vista"><button data-vv="tabla" class="${f.vista==='tabla'?'on':''}">Tabla</button><button data-vv="embudo" class="${f.vista==='embudo'?'on':''}">Embudo</button></div></div>
     <p class="sub">Cambia la etapa, la prioridad o el estado desde aquí mismo; ábrela para lo demás.</p>
-    ${GC.token ? '' : `<div class="aviso">📅 Conecta Google Calendar para ver qué próximos pasos ya están agendados y cuáles faltan. <button class="btn mini p" id="iCal">Conectar Google Calendar</button></div>`}
     <div class="fila" style="margin-bottom:14px">
       <input class="in busca" id="q" placeholder="Buscar empresa, contacto, nota…" value="${esc(f.q)}">
       <select class="in" id="fc" title="Estado">${[['activas','Todo menos base fría'],...CICLOS.map(c=>[c,c]),['todas','Todos los estados']].map(([v,t]) => `<option value="${esc(v)}" ${f.ciclo===v?'selected':''}>${esc(t)} (${n(v)})</option>`).join('')}</select>
@@ -671,7 +608,6 @@ function vEmpresas(){
   $('#cuerpo').innerHTML = f.vista === 'tabla' ? tablaEmp(lista) : kanban(lista, cols, 'etapa', (d, r) => `<b>${esc(d.nombre)}</b><div class="fila">${chip(d.prioridad,'pr')}${d.responsable?`<span class="chip">👤 ${esc(d.responsable)}</span>`:''}</div>${fmtChips(d)}${d.proximo_paso?`<p>${esc(d.proximo_paso.slice(0,110))}</p>`:''}<div class="calrow">${calEmp(r, true)}</div>`);
   enlazarLista('emp');
   $('#fc').onchange = e => { f.ciclo = e.target.value; vEmpresas(); };
-  if ($('#iCal')) $('#iCal').onclick = gcConectar;
 }
 // Selector dentro de la fila: cambia el campo sin abrir la ficha
 function isel(r, k, ops, extraCls){
@@ -756,19 +692,24 @@ function vContactos(){
 function vAgenda(){
   const h = hoyISO(), f = est.ag;
   const todas = deTipo('actividad').filter(a => a.datos.fecha && (!f.tipo || a.datos.tipo === f.tipo));
-  const prox = todas.filter(a => !a.datos.hecho && a.datos.fecha >= h).sort((a,b)=>(a.datos.fecha+(a.datos.hora||'')).localeCompare(b.datos.fecha+(b.datos.hora||'')));
-  const venc = todas.filter(a => !a.datos.hecho && a.datos.fecha < h).sort((a,b)=>b.datos.fecha.localeCompare(a.datos.fecha));
+  // Pendientes del CRM desde hoy (lo pasado sin marcar ya no se muestra: las reuniones viven en el calendario)
+  const prox = todas.filter(a => !a.datos.hecho && a.datos.fecha >= h && !(GC.cargado && a.datos.tipo === 'Reunión' && evAct(a))).sort((a,b)=>(a.datos.fecha+(a.datos.hora||'')).localeCompare(b.datos.fecha+(b.datos.hora||'')));
   const hechas = todas.filter(a => a.datos.hecho).sort((a,b)=>b.datos.fecha.localeCompare(a.datos.fecha)).slice(0,25);
-  const dias = {}; prox.forEach(a => (dias[a.datos.fecha] = dias[a.datos.fecha] || []).push(a));
+  const evs = GC.cargado ? GC.eventos.filter(e => e.fecha >= h) : [];
+  const dias = {}; evs.forEach(e => (dias[e.fecha] = dias[e.fecha] || []).push(e));
+  const empDeEv = e => { for (const [id, l] of GC.porEmp) if (l.includes(e)) return porId(id); return null; };
   const fila = a => { const d = a.datos; return `<div class="ag ${d.hecho?'hecha':''}"><input type="checkbox" data-ok="${a.id}" ${d.hecho?'checked':''} title="Marcar como hecha">
-     <span class="h">${d.hora?hora12(d.hora):'—'}</span><div class="it" data-act="${a.id}"><b>${esc(d.titulo)}</b><span>${esc(d.tipo)} · ${esc(d.ref?nombreRef(d.ref):'Equipo Achievers')}${d.lugar?' · '+esc(d.lugar):''}${d.hecho?' · '+fDia(d.fecha):''}</span></div><div>${calAct(a)}</div></div>`; };
+     <span class="h">${d.hecho||d.fecha!==h?fDia(d.fecha):(d.hora?hora12(d.hora):'Hoy')}</span><div class="it" data-act="${a.id}"><b>${esc(d.titulo)}</b><span>${esc(d.tipo)}${d.hora?' · '+hora12(d.hora):''} · ${esc(d.ref?nombreRef(d.ref):'Equipo Achievers')}${d.lugar?' · '+esc(d.lugar):''}</span></div><div>${calAct(a)}</div></div>`; };
+  const filaEv = e => { const r = empDeEv(e); return `<div class="ag"><span class="h">${e.hora?hora12(e.hora):'Todo el día'}</span><div class="it" ${r?`data-id="${r.id}"`:''}><b>${esc(e.titulo)}</b><span>${r?esc(r.datos.nombre):'Calendario de Achievers Lab'}${e.lugar?' · '+esc(e.lugar.slice(0,60)):''}</span></div><a class="cal ok" href="${esc(e.link)}" target="_blank" rel="noopener">Abrir</a></div>`; };
   $('#vista').innerHTML = `<div class="fila"><h2 class="t esp">Agenda</h2><select class="in" id="ft"><option value="">Todo tipo</option>${TIPOS.map(t=>`<option ${f.tipo===t?'selected':''}>${t}</option>`).join('')}</select></div>
-    <p class="sub">Siguientes reuniones y tareas. Marca la casilla cuando ya pasó.</p>
-    ${venc.length?`<div class="panel" style="margin-bottom:16px;border-color:#F3C4C4"><h3>⚠️ Vencidas sin marcar (${venc.length})</h3>${venc.map(fila).join('')}</div>`:''}
-    <div class="panel" style="margin-bottom:16px"><h3>📅 Próximas</h3>${Object.keys(dias).map(k => `<div class="dia"><h4>${k===h?'Hoy · ':''}${fLarga(k)}</h4>${dias[k].map(fila).join('')}</div>`).join('') || '<div class="vacio">No hay nada agendado.</div>'}</div>
-    <div class="panel"><h3>✅ Hechas recientes</h3>${hechas.map(fila).join('') || '<div class="vacio">Aún nada.</div>'}</div>`;
+    <p class="sub">Las reuniones vienen del calendario de Achievers Lab; aquí también están las tareas del CRM.</p>
+    <div class="panel" style="margin-bottom:16px"><h3>📅 Próximas reuniones · calendario de Achievers Lab</h3>${!GC.cargado ? `<div class="vacio">${GC.alcance === 'contrasena' ? 'Entra con tu correo de Google para ver tus reuniones.' : GC.error || 'Cargando el calendario…'}</div>` :
+      (Object.keys(dias).slice(0,30).map(k => `<div class="dia"><h4>${k===h?'Hoy · ':''}${fLarga(k)}</h4>${dias[k].map(filaEv).join('')}</div>`).join('') || '<div class="vacio">No hay reuniones próximas.</div>')}</div>
+    <div class="panel" style="margin-bottom:16px"><h3>✅ Tareas y pendientes del CRM</h3>${prox.map(fila).join('') || '<div class="vacio">Nada pendiente.</div>'}</div>
+    <div class="panel"><h3>✔️ Hechas recientes</h3>${hechas.map(fila).join('') || '<div class="vacio">Aún nada.</div>'}</div>`;
   $('#ft').onchange = e => { f.tipo = e.target.value; vAgenda(); };
   $('#vista').querySelectorAll('[data-act]').forEach(el => el.onclick = () => abrirAct(el.dataset.act));
+  $('#vista').querySelectorAll('.it[data-id]').forEach(el => el.onclick = () => abrir(el.dataset.id));
   $('#vista').querySelectorAll('[data-ok]').forEach(el => el.onchange = async () => { const a = porId(el.dataset.ok); a.datos.hecho = el.checked; try { await guardar(a); } catch {} vAgenda(); });
 }
 
@@ -820,7 +761,7 @@ function abrir(id, nuevoTipo){
     `<div class="w"><label class="l">Producto / formato <span style="font-weight:400;color:var(--ink3)">(puedes marcar varios)</span></label><div class="multi" id="fFmt">${FORMATOS.map(o => `<label><input type="checkbox" value="${esc(o)}" ${fmts.includes(o)?'checked':''}> ${esc(o)}</label>`).join('')}</div>
       <input class="in" id="fFmtOtro" placeholder="¿Cuál otro?" value="${esc(d.formato_otro||'')}" style="margin-top:8px" ${fmts.includes('Otro')?'':'hidden'}></div>`,
     campo('industria','Industria',d.industria), campo('proxima_fecha','Fecha del próximo paso',d.proxima_fecha,'date'),
-    `<div class="w calinfo" id="fCal">${r.nuevo ? 'Guarda la empresa para ver si la reunión ya está en Google Calendar.' : !GC.token ? '📅 Conecta Google Calendar (en tu perfil, arriba a la derecha) para saber si el próximo paso ya está agendado.' : (calEmp(r) || 'Sin próximo paso definido.')}</div>`,
+    `<div class="w calinfo" id="fCal">${r.nuevo ? 'Guarda la empresa para ver si la reunión ya está en Google Calendar.' : !GC.cargado ? '📅 Entra con tu correo de Google para ver si el próximo paso ya está en el calendario de Achievers Lab.' : (calEmp(r) || 'Sin próximo paso definido.')}</div>`,
     campo('contactos','Contactos clave',d.contactos,'text',null,'w'),
     campo('proximo_paso','Próximo paso',d.proximo_paso,'area'),
     campo('descripcion','Qué se le ofrece',ofrece,'area'), campo('notas','Notas',notas,'area')
@@ -844,7 +785,7 @@ function abrir(id, nuevoTipo){
       <div class="m">${esc(a.datos.tipo)} · ${fDia(a.datos.fecha)}${a.datos.hora?' · '+hora12(a.datos.hora):''}${a.datos.lugar?' · '+esc(a.datos.lugar):''}${a.datos.hecho?' · hecha':''}</div>
       ${calAct(a) ? `<div class="calrow">${calAct(a)}</div>` : ''}
       ${a.datos.notas?`<p>${esc(a.datos.notas)}</p>`:''}<div class="acc">${a.datos.hecho?'':`<button class="btn mini" data-hecha="${a.id}">Marcar hecha</button>`}<button class="btn mini" data-edit="${a.id}">Editar</button></div></div>`).join('') || '<div class="vacio">Sin actividad registrada.</div>'}</div>
-   ${emp && GC.cargado ? `<div class="sec">📅 Reuniones en Google Calendar</div>${evDe(r.id).slice().reverse().map(e => `<a class="evc" style="display:block;text-decoration:none;color:inherit" href="${esc(e.link)}" target="_blank" rel="noopener"><b>${esc(e.titulo)}</b><span>${fLarga(e.fecha)}${e.hora?' · '+hora12(e.hora):''}${e.fecha >= hoyISO() ? ' · próxima' : ''}</span></a>`).join('') || '<div class="vacio">No encontré reuniones con este nombre en el calendario (últimos 3 meses y próximos 6).</div>'}` : ''}`}
+   ${emp && GC.cargado ? `<div class="sec">📅 Reuniones en el calendario de Achievers Lab</div>${evDe(r.id).slice().reverse().map(e => `<a class="evc" style="display:block;text-decoration:none;color:inherit" href="${esc(e.link)}" target="_blank" rel="noopener"><b>${esc(e.titulo)}</b><span>${fLarga(e.fecha)}${e.hora?' · '+hora12(e.hora):''}${e.fecha >= hoyISO() ? ' · próxima' : ''}</span></a>`).join('') || '<div class="vacio">No encontré reuniones con este nombre en el calendario (últimos 3 meses y próximos 6).</div>'}` : ''}`}
    </div>
    <div class="pie">${r.nuevo?'':'<button class="btn r" id="borrar">Borrar</button>'}<span class="esp"></span><button class="btn" id="cancelar">Cancelar</button><button class="btn p" id="guardarF">Guardar</button></div>`;
   f.hidden = false; $('#velo').hidden = false; document.body.style.overflow = 'hidden';
