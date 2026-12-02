@@ -402,11 +402,13 @@ function linkAgendar(titulo, detalle, fecha, hora){
 }
 // Estado de calendario de una empresa: agendada en Calendar, falta agendar o sin próximo paso
 // Alerta: ya pasó la reunión (o la fecha del próximo paso) y no hay una nueva ni se actualizó la empresa
+const SIN_PROX = 'No hay próxima reunión';
 function alertaPaso(r){
   const d = r.datos, h = hoyISO();
   if (d.ciclo === 'Base fría' || d.ciclo === 'Cerrado') return '';
   if (GC.cargado && proxEv(r.id)) return '';
-  const act = String(r.actualizado || '').slice(0,10);
+  // Solo cuenta cuándo se actualizó el PRÓXIMO PASO (texto, fecha o «No hay próxima reunión»), no cualquier cambio de la empresa
+  const act = String(d.paso_actualizado || '');
   if (!GC.cargado) return '';
   // Solo con el calendario de Achievers Lab: la última reunión ya pasó (antes de hoy), no hay otra agendada y la empresa no se actualizó después
   const ult = evDe(r.id).filter(e => e.fecha < h).pop();
@@ -415,14 +417,41 @@ function alertaPaso(r){
 }
 function calEmp(r, corto){
   const d = r.datos, al = alertaPaso(r);
-  if (al) return `<span class="cal rojo">⚠️ ${esc(al)}</span>${GC.cargado ? `<a class="agendar" href="${esc(linkAgendar('Achievers · ' + d.nombre, d.proximo_paso, ''))}" target="_blank" rel="noopener">Agendar</a>` : ''}`;
+  const sinP = `<button type="button" class="btn mini" data-sinprox="${r.id}" style="margin-left:6px">${SIN_PROX}</button>`;
+  if (al) return `<span class="cal rojo">⚠️ ${esc(al)}</span><a class="agendar" href="${esc(linkAgendar('Achievers · ' + d.nombre, d.proximo_paso, ''))}" target="_blank" rel="noopener">Agendar en Calendar</a>${sinP}`;
   if (!GC.cargado) return d.proxima_fecha ? `<span class="cal sin">📅 ${fDia(d.proxima_fecha)}</span>` : '';
   const ev = proxEv(r.id), hoyR = hoyEv(r.id);
   if (!ev && hoyR) return `<a class="cal ok" href="${esc(hoyR.link)}" target="_blank" rel="noopener" title="${esc(hoyR.titulo)}">✓ Reunión hoy ${hoyR.hora ? hora12(hoyR.hora) : ''}</a>`;
   if (ev) return `<a class="cal ok" href="${esc(ev.link)}" target="_blank" rel="noopener" title="${esc(ev.titulo)}">✓ En Calendar · ${fDia(ev.fecha)}${ev.hora ? ' ' + hora12(ev.hora) : ''}</a>`;
+  if (String(d.proximo_paso || '').startsWith(SIN_PROX)) return `<span class="cal sin">Sin próxima reunión · etapa ${esc(d.etapa || '—')}</span>`;
   if (!d.proximo_paso && !d.proxima_fecha) return '';
-  return `<span class="cal falta">Falta agendar${d.proxima_fecha ? ' · ' + fDia(d.proxima_fecha) : ''}</span><a class="agendar" href="${esc(linkAgendar('Achievers · ' + d.nombre, d.proximo_paso, d.proxima_fecha))}" target="_blank" rel="noopener">${corto ? 'Agendar' : 'Agendar en Calendar'}</a>`;
+  return `${sinP.replace('margin-left:6px','margin-right:6px')}<span class="cal falta">Falta agendar${d.proxima_fecha ? ' · ' + fDia(d.proxima_fecha) : ''}</span><a class="agendar" href="${esc(linkAgendar('Achievers · ' + d.nombre, d.proximo_paso, d.proxima_fecha))}" target="_blank" rel="noopener">${corto ? 'Agendar' : 'Agendar en Calendar'}</a>`;
 }
+function abrirSinProxima(id){
+  const r = porId(id); if (!r) return; const d = r.datos;
+  const ult = evDe(r.id).filter(e => e.fecha < hoyISO()).pop();
+  const f = $('#ficha');
+  f.innerHTML = `<div class="cab"><h3>${esc(d.nombre)}</h3><button class="btn" id="cerrar" aria-label="Cerrar">✕</button></div>
+   <div class="cuerpo"><div class="calinfo" style="margin-top:0">📅 ${SIN_PROX}${ult ? ` después de «${esc(ult.titulo)}» (${fDia(ult.fecha)})` : ''}.</div>
+    <p style="margin:16px 0 4px">Etapa actual: ${chip(d.etapa || '—')}</p>
+    <div class="form">${campo('sp_etapa','¿En qué etapa queda?',d.etapa,'sel',ETAPAS.includes(d.etapa)||!d.etapa?ETAPAS:[...ETAPAS,d.etapa])}${campo('sp_ciclo','Estado',d.ciclo,'sel',CICLOS.includes(d.ciclo)||!d.ciclo?CICLOS:[...CICLOS,d.ciclo])}
+    ${campo('sp_nota','Qué pasó / por qué no hay próxima reunión (opcional)','','area')}</div></div>
+   <div class="pie"><span class="esp"></span><button class="btn" id="cancelar">Cancelar</button><button class="btn p" id="guardarF">Guardar</button></div>`;
+  f.hidden = false; $('#velo').hidden = false; document.body.style.overflow = 'hidden';
+  const cerrar = () => { f.hidden = true; $('#velo').hidden = true; document.body.style.overflow = ''; pintar(); };
+  $('#cerrar').onclick = $('#cancelar').onclick = $('#velo').onclick = cerrar;
+  $('#guardarF').onclick = async () => {
+    const et = $('#f_sp_etapa').value || d.etapa, ci = $('#f_sp_ciclo').value || d.ciclo, nota = $('#f_sp_nota').value.trim();
+    const nd = { ...d, etapa: et, ciclo: ci, proximo_paso: SIN_PROX + ' (' + fDia(hoyISO()) + ')', proxima_fecha: '', paso_actualizado: hoyISO() };
+    try {
+      await guardar({ id: r.id, tipo: r.tipo, datos: nd });
+      await guardar({ id: nid('a'), tipo:'actividad', datos:{ ref:r.id, tipo:'Nota', titulo:`${SIN_PROX}. Etapa: ${et}${et !== d.etapa ? ' (antes ' + (d.etapa || '—') + ')' : ''}${ci !== d.ciclo ? ' · Estado: ' + ci : ''}`, notas: nota, fecha:hoyISO(), hecho:true } });
+      toast('Guardado'); cerrar();
+    } catch {}
+  };
+}
+// Botón «No hay próxima reunión» en cualquier lista (sin abrir la ficha)
+document.addEventListener('click', e => { const b = e.target.closest('[data-sinprox]'); if (!b) return; e.preventDefault(); e.stopPropagation(); abrirSinProxima(b.dataset.sinprox); }, true);
 function calAct(a){
   const d = a.datos;
   if (!GC.cargado || !['Reunión','Llamada'].includes(d.tipo) || d.hecho) return '';
@@ -559,7 +588,7 @@ function vInicio(){
   const acts = deTipo('actividad').filter(a => !a.datos.hecho);
   const conv = deTipo('contacto').filter(r => ['En conversación','Reunión agendada'].includes(r.datos.estado)).sort((a,b) => a.datos.nombre.localeCompare(b.datos.nombre));
   const porActualizar = activas.filter(r => alertaPaso(r));
-  const porAgendar = GC.cargado ? activas.filter(r => !proxEv(r.id) && !hoyEv(r.id) && !alertaPaso(r) && (r.datos.proximo_paso || r.datos.proxima_fecha)) : [];
+  const porAgendar = GC.cargado ? activas.filter(r => !proxEv(r.id) && !hoyEv(r.id) && !alertaPaso(r) && !String(r.datos.proximo_paso||'').startsWith(SIN_PROX) && (r.datos.proximo_paso || r.datos.proxima_fecha)) : [];
   const criticas = deTipo('empresa').filter(r => r.datos.prioridad === 'Crítica').sort((a,b)=>(a.datos.proxima_fecha||'9').localeCompare(b.datos.proxima_fecha||'9'));
   const cuenta = {}; deTipo('empresa').filter(r => r.datos.ciclo !== 'Base fría').forEach(r => cuenta[r.datos.etapa] = (cuenta[r.datos.etapa]||0) + 1);
   const max = Math.max(1, ...Object.values(cuenta));
@@ -875,6 +904,7 @@ function abrir(id, nuevoTipo){
     }
     if (!nd.nombre) return toast('Escribe el nombre');
     const antes = emp ? d.etapa : d.estado, despues = emp ? nd.etapa : nd.estado;
+    if (emp && ((nd.proximo_paso || '') !== (d.proximo_paso || '') || (nd.proxima_fecha || '') !== (d.proxima_fecha || ''))) nd.paso_actualizado = hoyISO();
     try { await guardar({ id: r.id, tipo: r.tipo, datos: nd });
       if (!r.nuevo && antes !== despues) await guardar({ id: nid('a'), tipo:'actividad', datos:{ ref:r.id, tipo:'Nota', titulo:`Cambió de «${antes}» a «${despues}»`, fecha:hoyISO(), hecho:true } });
       toast('Guardado'); cerrar(); } catch {}
