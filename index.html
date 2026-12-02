@@ -319,7 +319,7 @@ function pintarPerfil(){
   const q = quienSoy(), ini = (q.nombre || 'A').trim().charAt(0).toUpperCase();
   $('#pAv').textContent = ini; $('#pNom').textContent = q.nombre.split(' ')[0];
   const m = $('#pMenu');
-  const alc = GC.alcance === 'todas' ? 'Ves todas las reuniones del calendario de Achievers Lab.' : GC.alcance === 'mias' ? 'Ves las reuniones del calendario de Achievers Lab en las que tú también estás invitado.' : 'Entra con tu correo de Google para ver tus reuniones del calendario de Achievers Lab.';
+  const alc = GC.alcance === 'todas' || GC.alcance === 'mias' ? 'Ves las reuniones del calendario de Achievers Lab (achieverslab@), con quiénes van a cada una.' : 'Entra con tu correo de Google para ver tus reuniones del calendario de Achievers Lab.';
   const cal = `<p>${alc}</p><p style="font-size:13px;color:var(--ink3)">${GC.error ? '⚠️ ' + esc(GC.error) : GC.actualizado ? 'Última actualización del calendario: ' + new Date(GC.actualizado).toLocaleString('es-CO',{day:'numeric',month:'short',hour:'numeric',minute:'2-digit'}) + ' · ' + GC.eventos.length + ' reuniones' : 'El calendario todavía no se ha conectado.'}</p>`;
   m.innerHTML = `<div class="quien"><span class="av">${esc(ini)}</span><div style="min-width:0"><b>${esc(q.nombre)}</b><small>${esc(q.correo)}</small></div></div>
     <p style="margin:12px 0 0"><span class="cal ${enLinea?'ok':'falta'}">${enLinea?'● Conectado a la base':'● Sin conexión'}</span></p>
@@ -335,6 +335,15 @@ document.addEventListener('click', e => { if (!e.target.closest('.perfil')) $('#
 // Las reuniones llegan desde la cuenta achieverslab@ (Apps Script) a la base del CRM.
 // La base solo entrega las reuniones donde la persona está invitada (o todas, si tiene «ve_todo»).
 const GC = { eventos:[], cargado:false, error:'', alcance:'', actualizado:'', porEmp:new Map() };
+const NOMBRES = { 'danielvelez@innova-digital.com':'Daniel', 'vrojasdanielhumberto@gmail.com':'Daniel', 'luissanabria@innova-digital.com':'Luis Carlos',
+  'andreagil@innova-digital.com':'Andrea', 'andreagilamaya@gmail.com':'Andrea', 'cristiancperezf@gmail.com':'Cristian', 'sebtovro@gmail.com':'Sebastián',
+  'andreschisco@innova-digital.com':'Andrés', 'achieverslab@innova-digital.com':'' };
+const normC = c => { const [u, dom] = String(c || '').toLowerCase().split('@'); return (['gmail.com','innova-digital.com'].includes(dom) ? u.replace(/\./g,'') : u) + '@' + dom; };
+function quienes(e){
+  const eq = [...new Set(e.asis.map(a => NOMBRES[normC(a)]).filter(Boolean))];
+  const ext = e.asis.filter(a => !(normC(a) in NOMBRES)).length;
+  return eq.length || ext ? ' · 👥 ' + eq.join(', ') + (ext ? (eq.length ? ' + ' : '') + ext + ' externo' + (ext > 1 ? 's' : '') : '') : '';
+}
 const fechaBog = d => d.toLocaleDateString('en-CA', { timeZone:'America/Bogota' });
 const horaBog = d => d.toLocaleTimeString('en-GB', { timeZone:'America/Bogota', hour:'2-digit', minute:'2-digit' });
 async function gcCargar(){
@@ -343,7 +352,7 @@ async function gcCargar(){
     GC.alcance = j.alcance; GC.actualizado = j.actualizado || '';
     GC.eventos = (j.eventos || []).map(e => { const d = new Date(e.inicio); return { id:e.id, titulo:e.titulo || '(sin título)', desc:e.desc || '', lugar:e.lugar || '',
       fecha: e.todo_dia ? String(e.inicio).slice(0,10) : fechaBog(d), hora: e.todo_dia ? '' : horaBog(d), link:e.link,
-      doms: (e.asistentes || []).map(a => a.split('@')[1] || '').filter(Boolean) }; });
+      asis: e.asistentes || [], doms: (e.asistentes || []).map(a => a.split('@')[1] || '').filter(Boolean) }; });
     GC.cargado = GC.alcance !== 'contrasena' && !!GC.actualizado; GC.error = GC.alcance !== 'contrasena' && !GC.actualizado ? 'El calendario de Achievers Lab todavía no está conectado.' : '';
   } catch(e) { GC.error = 'No se pudo leer el calendario.'; }
   gcIndexar();
@@ -391,8 +400,10 @@ function alertaPaso(r){
   if (d.ciclo === 'Base fría' || d.ciclo === 'Cerrado') return '';
   if (GC.cargado && proxEv(r.id)) return '';
   const act = String(r.actualizado || '').slice(0,10);
-  if (GC.cargado) { const ult = evDe(r.id).filter(e => e.fecha <= h).pop(); if (ult && act < ult.fecha) return `Falta actualizar el próximo paso (reunión del ${fDia(ult.fecha)})`; }
-  if (d.proxima_fecha && d.proxima_fecha < h && act <= d.proxima_fecha) return `Falta actualizar el próximo paso (era para el ${fDia(d.proxima_fecha)})`;
+  if (!GC.cargado) return '';
+  // Solo con el calendario de Achievers Lab: la última reunión ya pasó (antes de hoy), no hay otra agendada y la empresa no se actualizó después
+  const ult = evDe(r.id).filter(e => e.fecha < h).pop();
+  if (ult && act < ult.fecha) return `Falta actualizar el próximo paso (reunión del ${fDia(ult.fecha)})`;
   return '';
 }
 function calEmp(r, corto){
@@ -571,7 +582,7 @@ function vInicio(){
     <div class="grid2">
       <div class="panel"><h3>📅 Esta semana · calendario de Achievers Lab</h3>${!GC.cargado ? `<div class="vacio">${GC.alcance === 'contrasena' ? 'Entra con tu correo de Google para ver tus reuniones.' : GC.error || 'Cargando el calendario…'}</div>` :
         (semana.map(e => { const r = empDeEv(e), dt = new Date(e.fecha + 'T12:00:00'); return `<div class="item" ${r?`data-id="${r.id}"`:`data-link="${esc(e.link)}"`}><div class="fecha ${e.fecha===h?'hoy':''}"><small>${dt.toLocaleDateString('es-CO',{month:'short'})}</small><b>${dt.getDate()}</b></div>
-          <div class="it"><b>${esc(e.titulo)}</b><span>${e.hora ? hora12(e.hora) : 'Todo el día'}${r ? ' · ' + esc(r.datos.nombre) : ''}</span></div></div>`; }).join('') || '<div class="vacio">Nada en el calendario en los próximos 7 días.</div>')}
+          <div class="it"><b>${esc(e.titulo)}</b><span>${e.hora ? hora12(e.hora) : 'Todo el día'}${r ? ' · ' + esc(r.datos.nombre) : ''}${esc(quienes(e))}</span></div></div>`; }).join('') || '<div class="vacio">Nada en el calendario en los próximos 7 días.</div>')}
         ${tareas.length ? `<h3 style="margin-top:18px">✅ Tareas de la semana</h3>${tareas.map(itemAct).join('')}` : ''}</div>
       <div>
         <div class="panel" style="margin-bottom:16px"><h3>🔥 Cuentas críticas</h3>${criticas.map(r => `
@@ -744,7 +755,7 @@ function vAgenda(){
   const empDeEv = e => { for (const [id, l] of GC.porEmp) if (l.includes(e)) return porId(id); return null; };
   const fila = a => { const d = a.datos; return `<div class="ag ${d.hecho?'hecha':''}"><input type="checkbox" data-ok="${a.id}" ${d.hecho?'checked':''} title="Marcar como hecha">
      <span class="h">${d.hecho||d.fecha!==h?fDia(d.fecha):(d.hora?hora12(d.hora):'Hoy')}</span><div class="it" data-act="${a.id}"><b>${esc(d.titulo)}</b><span>${esc(d.tipo)}${d.hora?' · '+hora12(d.hora):''} · ${esc(d.ref?nombreRef(d.ref):'Equipo Achievers')}${d.lugar?' · '+esc(d.lugar):''}</span></div><div>${calAct(a)}</div></div>`; };
-  const filaEv = e => { const r = empDeEv(e); return `<div class="ag"><span class="h">${e.hora?hora12(e.hora):'Todo el día'}</span><div class="it" ${r?`data-id="${r.id}"`:''}><b>${esc(e.titulo)}</b><span>${r?esc(r.datos.nombre):'Calendario de Achievers Lab'}${e.lugar?' · '+esc(e.lugar.slice(0,60)):''}</span></div><a class="cal ok" href="${esc(e.link)}" target="_blank" rel="noopener">Abrir</a></div>`; };
+  const filaEv = e => { const r = empDeEv(e); return `<div class="ag"><span class="h">${e.hora?hora12(e.hora):'Todo el día'}</span><div class="it" ${r?`data-id="${r.id}"`:''}><b>${esc(e.titulo)}</b><span>${r?esc(r.datos.nombre):'Calendario de Achievers Lab'}${esc(quienes(e))}</span></div><a class="cal ok" href="${esc(e.link)}" target="_blank" rel="noopener">Abrir</a></div>`; };
   $('#vista').innerHTML = `<div class="fila"><h2 class="t esp">Agenda</h2><select class="in" id="ft"><option value="">Todo tipo</option>${TIPOS.map(t=>`<option ${f.tipo===t?'selected':''}>${t}</option>`).join('')}</select></div>
     <p class="sub">Las reuniones vienen del calendario de Achievers Lab; aquí también están las tareas del CRM.</p>
     <div class="panel" style="margin-bottom:16px"><h3>📅 Próximas reuniones · calendario de Achievers Lab</h3>${!GC.cargado ? `<div class="vacio">${GC.alcance === 'contrasena' ? 'Entra con tu correo de Google para ver tus reuniones.' : GC.error || 'Cargando el calendario…'}</div>` :
@@ -831,7 +842,7 @@ function abrir(id, nuevoTipo){
       <div class="m">${esc(a.datos.tipo)} · ${fDia(a.datos.fecha)}${a.datos.hora?' · '+hora12(a.datos.hora):''}${a.datos.lugar?' · '+esc(a.datos.lugar):''}${a.datos.hecho?' · hecha':''}</div>
       ${calAct(a) ? `<div class="calrow">${calAct(a)}</div>` : ''}
       ${a.datos.notas?`<p>${esc(a.datos.notas)}</p>`:''}<div class="acc">${a.datos.hecho?'':`<button class="btn mini" data-hecha="${a.id}">Marcar hecha</button>`}<button class="btn mini" data-edit="${a.id}">Editar</button></div></div>`).join('') || '<div class="vacio">Sin actividad registrada.</div>'}</div>
-   ${emp && GC.cargado ? `<div class="sec">📅 Reuniones en el calendario de Achievers Lab</div>${evDe(r.id).slice().reverse().map(e => `<a class="evc" style="display:block;text-decoration:none;color:inherit" href="${esc(e.link)}" target="_blank" rel="noopener"><b>${esc(e.titulo)}</b><span>${fLarga(e.fecha)}${e.hora?' · '+hora12(e.hora):''}${e.fecha >= hoyISO() ? ' · próxima' : ''}</span></a>`).join('') || '<div class="vacio">No encontré reuniones con este nombre en el calendario (últimos 3 meses y próximos 6).</div>'}` : ''}`}
+   ${emp && GC.cargado ? `<div class="sec">📅 Reuniones en el calendario de Achievers Lab</div>${evDe(r.id).slice().reverse().map(e => `<a class="evc" style="display:block;text-decoration:none;color:inherit" href="${esc(e.link)}" target="_blank" rel="noopener"><b>${esc(e.titulo)}</b><span>${fLarga(e.fecha)}${e.hora?' · '+hora12(e.hora):''}${e.fecha >= hoyISO() ? ' · próxima' : ''}${esc(quienes(e))}</span></a>`).join('') || '<div class="vacio">No encontré reuniones con este nombre en el calendario (últimos 3 meses y próximos 6).</div>'}` : ''}`}
    </div>
    <div class="pie">${r.nuevo?'':'<button class="btn r" id="borrar">Borrar</button>'}<span class="esp"></span><button class="btn" id="cancelar">Cancelar</button><button class="btn p" id="guardarF">Guardar</button></div>`;
   f.hidden = false; $('#velo').hidden = false; document.body.style.overflow = 'hidden';
