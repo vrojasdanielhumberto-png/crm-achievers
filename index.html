@@ -339,7 +339,7 @@ async function gcCargar(){
     GC.eventos = (j.eventos || []).map(e => { const d = new Date(e.inicio); return { id:e.id, titulo:e.titulo || '(sin título)', desc:e.desc || '', lugar:e.lugar || '',
       fecha: e.todo_dia ? String(e.inicio).slice(0,10) : fechaBog(d), hora: e.todo_dia ? '' : horaBog(d), link:e.link,
       doms: (e.asistentes || []).map(a => a.split('@')[1] || '').filter(Boolean) }; });
-    GC.cargado = GC.alcance !== 'contrasena'; GC.error = '';
+    GC.cargado = GC.alcance !== 'contrasena' && !!GC.actualizado; GC.error = GC.alcance !== 'contrasena' && !GC.actualizado ? 'El calendario de Achievers Lab todavía no está conectado.' : '';
   } catch(e) { GC.error = 'No se pudo leer el calendario.'; }
   gcIndexar();
 }
