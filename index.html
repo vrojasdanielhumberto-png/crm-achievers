@@ -191,6 +191,8 @@ select.in{padding:10px 12px;width:auto}
 .cal.ok{background:var(--verdef);color:var(--verde)}
 .cal.falta{background:var(--amarf);color:#B45309}
 .cal.sin{background:var(--grisf);color:var(--gris)}
+.cal.rojo{background:var(--rojof);color:var(--rojo);white-space:normal}
+.res{margin-bottom:18px}.res h4{margin:12px 0 4px;font-size:14px;color:var(--ink2)}
 a.agendar{font-size:13px;font-weight:600;margin-left:6px;white-space:nowrap}
 .calrow{margin-top:6px;display:flex;flex-wrap:wrap;align-items:center;gap:4px}
 .fmts{display:flex;flex-wrap:wrap;gap:4px}
@@ -276,13 +278,16 @@ const FORMATOS = ['JAM Lite','JAM Clásico','JAM Insider','JAM Vivo (Laboratorio
 const GCLIENT = '483228929386-vf11ooal6gcdfqb1f6135cca1o3n4p23.apps.googleusercontent.com';
 const ESTADOS_C = ['Por contactar','Conectado en LinkedIn','Contactado','En conversación','Reunión agendada','Aliado','Pausado'];
 const PRIOR = ['Crítica','Alta','Media','Baja'];
-const CICLOS = ['Ahora · nov–dic 2026','Recompra 2027-1','Reactivar 2027','Prospección 2027','Base fría','Cerrado'];
+const CICLOS = ['Compra','Recompra','Prospección','Reactivar','Base fría','Cerrado'];
+const EQUIPO = ['Daniel','Cristian','Sebastián','Andrea','Luis Carlos','Andrés'];
+const resps = d => Array.isArray(d.responsables) ? d.responsables.filter(Boolean) : String(d.responsable || '').split(/\s*,\s*/).filter(Boolean);
+const respChips = d => resps(d).map(x => `<span class="chip">👤 ${esc(x)}</span>`).join('');
 const TIPOS = ['Reunión','Llamada','WhatsApp','Correo','Tarea','Nota'];
 const PRODUCTOS = ['JAM Lite','JAM Clásico','JAM Insider','Laboratorio Vivo','Fireside Chat','Invitado VIP','Bootcamp / evento','Proyecto a la medida'];
 const COL_ETAPA = {Lead:'#94A3B8',Contactado:'#60A5FA',Reunión:'#3B82F6',Propuesta:'#F59E0B',Negociación:'#F97316',Ganado:'#16A34A',Perdido:'#DC2626',Pausado:'#9CA3AF'};
 
 let token = null, regs = [], vistaAct = 'inicio', fichaId = null;
-const est = { emp: { ciclo:'activas', q:'', prior:'', etapa:'', vista:'tabla', orden:'prior' }, con: { q:'', estado:'', prior:'', vista:'tabla' }, ag: { tipo:'' }, ini: { k:'' } };
+const est = { emp: { ciclo:'activas', q:'', prior:'', etapa:'', resp:'', vista:'tabla', orden:'prior' }, con: { q:'', estado:'', prior:'', vista:'tabla' }, ag: { tipo:'' }, ini: { k:'activas', q:'' } };
 
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -380,8 +385,19 @@ function linkAgendar(titulo, detalle, fecha, hora){
   return `https://calendar.google.com/calendar/render?action=TEMPLATE&text=${encodeURIComponent(titulo)}&details=${encodeURIComponent(detalle || '')}&add=achieverslab%40innova-digital.com${dates}${q.google && q.correo ? '&authuser=' + encodeURIComponent(q.correo) : ''}`;
 }
 // Estado de calendario de una empresa: agendada en Calendar, falta agendar o sin próximo paso
+// Alerta: ya pasó la reunión (o la fecha del próximo paso) y no hay una nueva ni se actualizó la empresa
+function alertaPaso(r){
+  const d = r.datos, h = hoyISO();
+  if (d.ciclo === 'Base fría' || d.ciclo === 'Cerrado') return '';
+  if (GC.cargado && proxEv(r.id)) return '';
+  const act = String(r.actualizado || '').slice(0,10);
+  if (GC.cargado) { const ult = evDe(r.id).filter(e => e.fecha <= h).pop(); if (ult && act < ult.fecha) return `Falta actualizar el próximo paso (reunión del ${fDia(ult.fecha)})`; }
+  if (d.proxima_fecha && d.proxima_fecha < h && act <= d.proxima_fecha) return `Falta actualizar el próximo paso (era para el ${fDia(d.proxima_fecha)})`;
+  return '';
+}
 function calEmp(r, corto){
-  const d = r.datos;
+  const d = r.datos, al = alertaPaso(r);
+  if (al) return `<span class="cal rojo">⚠️ ${esc(al)}</span>${GC.cargado ? `<a class="agendar" href="${esc(linkAgendar('Achievers · ' + d.nombre, d.proximo_paso, ''))}" target="_blank" rel="noopener">Agendar</a>` : ''}`;
   if (!GC.cargado) return d.proxima_fecha ? `<span class="cal sin">📅 ${fDia(d.proxima_fecha)}</span>` : '';
   const ev = proxEv(r.id);
   if (ev) return `<a class="cal ok" href="${esc(ev.link)}" target="_blank" rel="noopener" title="${esc(ev.titulo)}">✓ En Calendar · ${fDia(ev.fecha)}${ev.hora ? ' ' + hora12(ev.hora) : ''}</a>`;
@@ -513,17 +529,18 @@ $('#tabs').onclick = e => { const b = e.target.closest('button'); if (!b) return
 
 function chip(t, pre){ return t ? `<span class="chip ${pre||'ch'}-${cls(t)}">${esc(t)}</span>` : ''; }
 
-const ACTIVOS = ['Ahora · nov–dic 2026','Recompra 2027-1'];
+const ACTIVOS = ['Compra','Recompra'];
 const esActiva = r => ACTIVOS.includes(r.datos.ciclo) && !['Perdido','Pausado'].includes(r.datos.etapa);
 function filaEmpCorta(r){ const d = r.datos; return `<div class="item" data-id="${r.id}"><div class="it"><b>${esc(d.nombre)}</b>
-  <div class="fila" style="gap:6px;margin-top:4px">${chip(d.etapa)}${chip(d.prioridad,'pr')}${d.responsable?`<span class="chip">👤 ${esc(d.responsable)}</span>`:''}</div>
+  <div class="fila" style="gap:6px;margin-top:4px">${chip(d.etapa)}${chip(d.prioridad,'pr')}${respChips(d)}</div>
   ${d.proximo_paso ? `<span>${esc(d.proximo_paso.slice(0,140))}</span>` : ''}<div class="calrow">${calEmp(r)}</div></div></div>`; }
 function vInicio(){
   const h = hoyISO(), fi = est.ini;
   const activas = deTipo('empresa').filter(esActiva).sort((a,b) => ordPr(a.datos.prioridad) - ordPr(b.datos.prioridad) || a.datos.nombre.localeCompare(b.datos.nombre));
   const acts = deTipo('actividad').filter(a => !a.datos.hecho);
   const conv = deTipo('contacto').filter(r => ['En conversación','Reunión agendada'].includes(r.datos.estado)).sort((a,b) => a.datos.nombre.localeCompare(b.datos.nombre));
-  const porAgendar = GC.cargado ? activas.filter(r => !proxEv(r.id) && (r.datos.proximo_paso || r.datos.proxima_fecha)) : [];
+  const porActualizar = activas.filter(r => alertaPaso(r));
+  const porAgendar = GC.cargado ? activas.filter(r => !proxEv(r.id) && !alertaPaso(r) && (r.datos.proximo_paso || r.datos.proxima_fecha)) : [];
   const criticas = deTipo('empresa').filter(r => r.datos.prioridad === 'Crítica').sort((a,b)=>(a.datos.proxima_fecha||'9').localeCompare(b.datos.proxima_fecha||'9'));
   const cuenta = {}; deTipo('empresa').filter(r => r.datos.ciclo !== 'Base fría').forEach(r => cuenta[r.datos.etapa] = (cuenta[r.datos.etapa]||0) + 1);
   const max = Math.max(1, ...Object.values(cuenta));
@@ -536,13 +553,17 @@ function vInicio(){
     activas: ['Cuentas activas', activas.map(filaEmpCorta).join('') || '<div class="vacio">No hay cuentas activas.</div>'],
     conv: ['Contactos en conversación', conv.map(r => `<div class="item" data-id="${r.id}"><div class="it"><b>${esc(r.datos.nombre)}</b><div class="fila" style="gap:6px;margin-top:4px">${chip(r.datos.estado)}${chip(r.datos.prioridad,'pr')}</div>${r.datos.proximo_paso?`<span>${esc(r.datos.proximo_paso)}</span>`:''}</div></div>`).join('') || '<div class="vacio">Ningún contacto en conversación.</div>'],
     semana: ['Reuniones de esta semana', semana.map(e => { const r = empDeEv(e); return `<a class="evc" style="display:block;text-decoration:none;color:inherit" href="${esc(e.link)}" target="_blank" rel="noopener"><b>${esc(e.titulo)}</b><span>${fLarga(e.fecha)}${e.hora?' · '+hora12(e.hora):''}${r?' · '+esc(r.datos.nombre):''}</span></a>`; }).join('') || '<div class="vacio">No hay reuniones esta semana.</div>'],
+    actualizar: ['Próximos pasos por actualizar', porActualizar.map(filaEmpCorta).join('') || '<div class="vacio">Todo al día.</div>'],
     agendar: ['Por agendar en Google Calendar', porAgendar.map(filaEmpCorta).join('') || '<div class="vacio">Todo lo que tiene próximo paso ya está en Calendar.</div>']
   };
   $('#vista').innerHTML = `
     <h2 class="t">Inicio</h2><p class="sub">${fLarga(h)}</p>
+    <input class="in" id="qg" placeholder="🔎 Buscar en todo el CRM: empresa, contacto, reunión, nota…" value="${esc(fi.q)}" style="margin-bottom:14px;max-width:none">
+    <div id="resG">${buscarTodo(fi.q)}</div>
     <div class="kpis">
-      ${kpi('activas','Cuentas activas',activas.length,'Ahora y recompra 2027-1')}
+      ${kpi('activas','Cuentas activas',activas.length,'en compra o recompra')}
       ${kpi('conv','Contactos en conversación',conv.length,'en conversación o con reunión')}
+      ${kpi('actualizar','Por actualizar',porActualizar.length,'próximos pasos que ya pasaron', porActualizar.length ? 'var(--rojo)' : '')}
       ${GC.cargado ? kpi('semana','Reuniones esta semana',semana.length,'en el calendario de Achievers Lab') : ''}
       ${GC.cargado ? kpi('agendar','Por agendar en Calendar',porAgendar.length,'cuentas activas sin reunión en Calendar', porAgendar.length ? '#B45309' : '') : ''}
     </div>
@@ -564,7 +585,26 @@ function vInicio(){
   $('#vista').querySelectorAll('[data-act]').forEach(el => el.onclick = () => abrirAct(el.dataset.act));
   $('#vista').querySelectorAll('[data-link]').forEach(el => el.onclick = () => window.open(el.dataset.link, '_blank', 'noopener'));
   $('#vista').querySelectorAll('[data-k]').forEach(el => el.onclick = () => { fi.k = fi.k === el.dataset.k ? '' : el.dataset.k; vInicio(); });
+  const qg = $('#qg'); qg.oninput = () => { fi.q = qg.value; clearTimeout(qg._t); qg._t = setTimeout(() => { $('#resG').innerHTML = buscarTodo(fi.q); enlazarRes(); }, 200); };
+  enlazarRes();
   $('#vista').querySelectorAll('[data-ok]').forEach(el => el.onchange = async () => { const a = porId(el.dataset.ok); a.datos.hecho = el.checked; try { await guardar(a); toast('Marcada como hecha'); } catch {} vInicio(); });
+}
+function buscarTodo(q){
+  q = sinTildes(q).trim(); if (q.length < 2) return '';
+  const hay = o => sinTildes(JSON.stringify(o)).includes(q);
+  const emp = deTipo('empresa').filter(r => hay(r.datos)), con = deTipo('contacto').filter(r => hay(r.datos));
+  const act = deTipo('actividad').filter(a => hay(a.datos) || (a.datos.ref && sinTildes(nombreRef(a.datos.ref)).includes(q)));
+  const evs = GC.eventos.filter(e => sinTildes(e.titulo + ' ' + e.desc + ' ' + e.lugar).includes(q));
+  if (!emp.length && !con.length && !act.length && !evs.length) return '<div class="panel res vacio">No encontré nada con «' + esc(q) + '».</div>';
+  return `<div class="panel res"><h3>Resultados para «${esc(q)}»</h3>
+    ${emp.length ? `<h4>Empresas (${emp.length})</h4>${emp.slice(0,30).map(filaEmpCorta).join('')}` : ''}
+    ${con.length ? `<h4>Contactos (${con.length})</h4>${con.slice(0,30).map(r => `<div class="item" data-id="${r.id}"><div class="it"><b>${esc(r.datos.nombre)}</b><div class="fila" style="gap:6px;margin-top:4px">${chip(r.datos.estado)}</div>${r.datos.perfil?`<span>${esc(r.datos.perfil)}</span>`:''}</div></div>`).join('')}` : ''}
+    ${evs.length ? `<h4>Reuniones en el calendario (${evs.length})</h4>${evs.slice(-30).reverse().map(e => `<a class="evc" style="display:block;text-decoration:none;color:inherit" href="${esc(e.link)}" target="_blank" rel="noopener"><b>${esc(e.titulo)}</b><span>${fLarga(e.fecha)}${e.hora?' · '+hora12(e.hora):''}</span></a>`).join('')}` : ''}
+    ${act.length ? `<h4>Reuniones, tareas y notas del CRM (${act.length})</h4>${act.slice(0,30).map(itemAct).join('')}` : ''}</div>`;
+}
+function enlazarRes(){
+  $('#resG').querySelectorAll('[data-id]').forEach(el => el.onclick = e => { if (e.target.closest('a')) return; abrir(el.dataset.id); });
+  $('#resG').querySelectorAll('[data-act]').forEach(el => el.onclick = () => abrirAct(el.dataset.act));
 }
 function itemAct(a){
   const d = a.datos, h = hoyISO(), dt = new Date(d.fecha + 'T12:00:00');
@@ -582,6 +622,7 @@ function filtrarEmp(){
     if (f.ciclo === 'activas' ? d.ciclo === 'Base fría' : f.ciclo && f.ciclo !== 'todas' && d.ciclo !== f.ciclo) return false;
     if (f.prior && d.prioridad !== f.prior) return false;
     if (f.etapa && d.etapa !== f.etapa) return false;
+    if (f.resp && !resps(d).includes(f.resp)) return false;
     if (q && !JSON.stringify(d).toLowerCase().includes(q)) return false;
     return true;
   }).sort((a,b) => f.orden === 'nombre' ? a.datos.nombre.localeCompare(b.datos.nombre) :
@@ -599,15 +640,17 @@ function vEmpresas(){
     <div class="fila" style="margin-bottom:14px">
       <input class="in busca" id="q" placeholder="Buscar empresa, contacto, nota…" value="${esc(f.q)}">
       <select class="in" id="fc" title="Estado">${[['activas','Todo menos base fría'],...CICLOS.map(c=>[c,c]),['todas','Todos los estados']].map(([v,t]) => `<option value="${esc(v)}" ${f.ciclo===v?'selected':''}>${esc(t)} (${n(v)})</option>`).join('')}</select>
+      <select class="in" id="fr"><option value="">Todo responsable</option>${[...new Set([...EQUIPO, ...todas.flatMap(r => resps(r.datos))])].map(p=>`<option ${f.resp===p?'selected':''}>${esc(p)}</option>`).join('')}</select>
       <select class="in" id="fp"><option value="">Toda prioridad</option>${PRIOR.map(p=>`<option ${f.prior===p?'selected':''}>${p}</option>`).join('')}</select>
       <select class="in" id="fe"><option value="">Toda etapa</option>${ETAPAS.map(p=>`<option ${f.etapa===p?'selected':''}>${p}</option>`).join('')}</select>
       <select class="in" id="fo"><option value="prior" ${f.orden==='prior'?'selected':''}>Ordenar: prioridad</option><option value="fecha" ${f.orden==='fecha'?'selected':''}>Ordenar: próxima fecha</option><option value="nombre" ${f.orden==='nombre'?'selected':''}>Ordenar: nombre</option></select>
       <span class="esp"></span><b>${lista.length}</b>&nbsp;empresas</div>
     <div id="cuerpo"></div>`;
   const cols = [...ETAPAS, ...new Set(lista.map(r => r.datos.etapa).filter(e => e && !ETAPAS.includes(e)))];
-  $('#cuerpo').innerHTML = f.vista === 'tabla' ? tablaEmp(lista) : kanban(lista, cols, 'etapa', (d, r) => `<b>${esc(d.nombre)}</b><div class="fila">${chip(d.prioridad,'pr')}${d.responsable?`<span class="chip">👤 ${esc(d.responsable)}</span>`:''}</div>${fmtChips(d)}${d.proximo_paso?`<p>${esc(d.proximo_paso.slice(0,110))}</p>`:''}<div class="calrow">${calEmp(r, true)}</div>`);
+  $('#cuerpo').innerHTML = f.vista === 'tabla' ? tablaEmp(lista) : kanban(lista, cols, 'etapa', (d, r) => `<b>${esc(d.nombre)}</b><div class="fila">${chip(d.prioridad,'pr')}${respChips(d)}</div>${fmtChips(d)}${d.proximo_paso?`<p>${esc(d.proximo_paso.slice(0,110))}</p>`:''}<div class="calrow">${calEmp(r, true)}</div>`);
   enlazarLista('emp');
   $('#fc').onchange = e => { f.ciclo = e.target.value; vEmpresas(); };
+  $('#fr').onchange = e => { f.resp = e.target.value; vEmpresas(); };
 }
 // Selector dentro de la fila: cambia el campo sin abrir la ficha
 function isel(r, k, ops, extraCls){
@@ -635,7 +678,7 @@ function tablaEmp(l){
   return `<div class="tabwrap"><table class="tabla"><thead><tr><th>Empresa</th><th>Etapa</th><th>Prioridad</th><th>Estado</th><th>Responsable</th><th>Producto / formato</th><th>Próximo paso</th></tr></thead><tbody>${l.slice(0,400).map(r => { const d = r.datos; return `
     <tr data-id="${r.id}"><td><b>${esc(d.nombre)}</b><br><span style="color:var(--ink3);font-size:13px">${esc((d.contactos||d.industria||'').slice(0,90))}</span></td>
     <td data-l="Etapa">${isel(r,'etapa',ETAPAS)}</td><td data-l="Prioridad">${isel(r,'prioridad',PRIOR)}</td><td data-l="Estado">${isel(r,'ciclo',CICLOS)}</td>
-    <td data-l="Responsable">${esc(d.responsable||'')}</td><td data-l="Producto">${fmtChips(d)}</td>
+    <td data-l="Responsable"><div class="fmts">${respChips(d)}</div></td><td data-l="Producto">${fmtChips(d)}</td>
     <td class="np" data-l="Próximo paso">${esc((d.proximo_paso||'').slice(0,160))}<div class="calrow">${calEmp(r, true)}</div></td></tr>`; }).join('')}</tbody></table></div>`;
 }
 function kanban(l, columnas, campo, tarjeta){
@@ -678,6 +721,7 @@ function vContactos(){
     <p class="sub">Amigos y red de Luis Carlos: a quién ya contactamos, con quién hay conversación y la siguiente reunión.</p>
     <div class="filtros">${['',...ESTADOS_C].map(s => `<button class="pill ${f.estado===s?'on':''}" data-es="${esc(s)}">${s||'Todos'}<em>${s?deTipo('contacto').filter(r=>r.datos.estado===s).length:deTipo('contacto').length}</em></button>`).join('')}</div>
     <div class="fila" style="margin-bottom:14px"><input class="in busca" id="q" placeholder="Buscar nombre, empresa, referente…" value="${esc(f.q)}">
+      <select class="in" id="fr"><option value="">Todo responsable</option>${[...new Set([...EQUIPO, ...todas.flatMap(r => resps(r.datos))])].map(p=>`<option ${f.resp===p?'selected':''}>${esc(p)}</option>`).join('')}</select>
       <select class="in" id="fp"><option value="">Toda prioridad</option>${PRIOR.map(p=>`<option ${f.prior===p?'selected':''}>${p}</option>`).join('')}</select><span class="esp"></span><b>${l.length}</b>&nbsp;contactos</div>
     <div id="cuerpo"></div>`;
   $('#cuerpo').innerHTML = f.vista === 'embudo' ? kanban(l, ESTADOS_C, 'estado', d => `<b>${esc(d.nombre)}</b><div class="fila">${chip(d.prioridad,'pr')}</div><p>${esc(d.perfil||d.enfoque||'')}</p>`) :
@@ -716,7 +760,7 @@ function vAgenda(){
 /* ----- Ajustes ----- */
 function vAjustes(){
   $('#vista').innerHTML = `<h2 class="t">Ajustes</h2><p class="sub">Contraseña, copia de los datos y sesión.</p>
-  <div class="grid2">${token ? '' : `<div class="panel"><h3>🔒 Tu acceso</h3><p style="color:var(--ink2)">Entraste con Google como <b>${esc(yo && yo.correo)}</b>.</p><p style="color:var(--ink3);font-size:13px">Solo entran los correos que Daniel autorizó. Si alguien sale del equipo, se le quita el acceso y no vuelve a entrar.</p></div>`}<form class="panel" id="fCl" ${token ? '' : 'hidden'}><h3>🔒 Cambiar contraseña</h3>
+  <div class="grid2">${token ? '' : `<div class="panel"><h3>🔒 Tu acceso</h3><p style="color:var(--ink2)">Entraste con Google como <b>${esc(yo && yo.correo)}</b>.</p><p style="color:var(--ink3);font-size:13px">Solo entran los correos autorizados.</p></div>`}<form class="panel" id="fCl" ${token ? '' : 'hidden'}><h3>🔒 Cambiar contraseña</h3>
     <label class="l">Contraseña actual</label><input class="in" type="password" id="k0" required>
     <label class="l">Contraseña nueva (mínimo 6)</label><input class="in" type="password" id="k1" required minlength="6">
     <label class="l">Repite la nueva</label><input class="in" type="password" id="k2" required minlength="6">
@@ -749,7 +793,7 @@ function campo(k, t, v, tipo, ops, w){
 }
 function abrir(id, nuevoTipo){
   let r = id ? porId(id) : null;
-  if (!r) r = { id: nid(nuevoTipo === 'contacto' ? 'c' : 'e'), tipo: nuevoTipo, datos: nuevoTipo === 'contacto' ? { estado:'Por contactar', prioridad:'Media', responsable:'' } : { etapa:'Lead', prioridad:'Media', ciclo:'Ahora · nov–dic 2026', responsable:'' }, nuevo:true };
+  if (!r) r = { id: nid(nuevoTipo === 'contacto' ? 'c' : 'e'), tipo: nuevoTipo, datos: nuevoTipo === 'contacto' ? { estado:'Por contactar', prioridad:'Media', responsable:'' } : { etapa:'Lead', prioridad:'Media', ciclo:'Compra', responsable:'', responsables:[] }, nuevo:true };
   fichaId = r.id; const d = r.datos, emp = r.tipo === 'empresa';
   const fmts = Array.isArray(d.formatos) ? d.formatos : [];
   const ofrece = [d.descripcion, d.producto && !(d.descripcion||'').includes(d.producto) ? d.producto : ''].filter(Boolean).join('\n');
@@ -757,7 +801,9 @@ function abrir(id, nuevoTipo){
   const campos = emp ? [
     campo('nombre','Nombre de la empresa',d.nombre,'text',null,'w'),
     campo('etapa','Etapa',d.etapa,'sel',ETAPAS.includes(d.etapa)||!d.etapa?ETAPAS:[...ETAPAS,d.etapa]), campo('prioridad','Prioridad',d.prioridad,'sel',PRIOR),
-    campo('ciclo','Estado',d.ciclo,'sel',CICLOS), campo('responsable','Responsable',d.responsable),
+    campo('ciclo','Estado',d.ciclo,'sel',CICLOS.includes(d.ciclo)||!d.ciclo?CICLOS:[...CICLOS,d.ciclo]),
+    `<div><label class="l">Responsables</label><div class="multi" id="fResp">${resps(d).map(x => `<span class="fmt" data-resp="${esc(x)}">${esc(x)} <button type="button" class="btn mini" style="padding:0 6px;border:0;background:none" data-quitar="${esc(x)}" aria-label="Quitar ${esc(x)}">✕</button></span>`).join('')}</div>
+      <select class="in" id="fRespAdd" style="width:100%;margin-top:6px"><option value="">+ Agregar responsable</option>${EQUIPO.map(p=>`<option>${esc(p)}</option>`).join('')}<option value="__otro">Otra persona…</option></select></div>`,
     `<div class="w"><label class="l">Producto / formato <span style="font-weight:400;color:var(--ink3)">(puedes marcar varios)</span></label><div class="multi" id="fFmt">${FORMATOS.map(o => `<label><input type="checkbox" value="${esc(o)}" ${fmts.includes(o)?'checked':''}> ${esc(o)}</label>`).join('')}</div>
       <input class="in" id="fFmtOtro" placeholder="¿Cuál otro?" value="${esc(d.formato_otro||'')}" style="margin-top:8px" ${fmts.includes('Otro')?'':'hidden'}></div>`,
     campo('industria','Industria',d.industria), campo('proxima_fecha','Fecha del próximo paso',d.proxima_fecha,'date'),
@@ -791,13 +837,22 @@ function abrir(id, nuevoTipo){
   f.hidden = false; $('#velo').hidden = false; document.body.style.overflow = 'hidden';
   const cerrar = () => { f.hidden = true; $('#velo').hidden = true; document.body.style.overflow = ''; fichaId = null; pintar(); };
   $('#cerrar').onclick = $('#cancelar').onclick = $('#velo').onclick = cerrar;
+  const pintaResp = l => { $('#fResp').innerHTML = l.map(x => `<span class="fmt" data-resp="${esc(x)}">${esc(x)} <button type="button" class="btn mini" style="padding:0 6px;border:0;background:none" data-quitar="${esc(x)}" aria-label="Quitar ${esc(x)}">✕</button></span>`).join('') || '<span style="color:var(--ink3);font-size:14px">Sin responsable</span>'; };
+  const leeResp = () => [...f.querySelectorAll('#fResp [data-resp]')].map(x => x.dataset.resp);
+  if ($('#fResp')) {
+    $('#fResp').onclick = e => { const b = e.target.closest('[data-quitar]'); if (b) pintaResp(leeResp().filter(x => x !== b.dataset.quitar)); };
+    $('#fRespAdd').onchange = e => { let v = e.target.value; e.target.value = '';
+      if (v === '__otro') { v = (prompt('Nombre del responsable') || '').trim(); }
+      if (v && !leeResp().includes(v)) pintaResp([...leeResp(), v]); };
+  }
   if ($('#fFmt')) $('#fFmt').onchange = () => { $('#fFmtOtro').hidden = !f.querySelector('#fFmt input[value="Otro"]').checked; };
   $('#guardarF').onclick = async () => {
     const nd = { ...d }; f.querySelectorAll('.form [data-k]').forEach(el => { if (el.dataset.k.startsWith('n_')) return; nd[el.dataset.k] = el.type === 'number' ? (el.value === '' ? null : Number(el.value)) : el.value.trim(); }); delete nd.valor; delete nd.valor_nota;
     if (emp) {
-      nd.formatos = [...f.querySelectorAll('#fFmt input:checked')].map(x => x.value);
+      nd.formatos = [...f.querySelectorAll('#fFmt input[type=checkbox]:checked')].map(x => x.value);
       nd.formato_otro = nd.formatos.includes('Otro') ? $('#fFmtOtro').value.trim() : '';
       delete nd.historial; delete nd.producto; // ya quedaron dentro de «Notas» y «Qué se le ofrece»
+      nd.responsables = leeResp(); nd.responsable = nd.responsables.join(', ');
     }
     if (!nd.nombre) return toast('Escribe el nombre');
     const antes = emp ? d.etapa : d.estado, despues = emp ? nd.etapa : nd.estado;
