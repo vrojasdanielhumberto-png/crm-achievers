@@ -828,21 +828,26 @@ function vAgenda(){
 
 /* ----- Ajustes ----- */
 function vAjustes(){
-  $('#vista').innerHTML = `<h2 class="t">Ajustes</h2><p class="sub">Contraseña, copia de los datos y sesión.</p>
-  <div class="grid2">${token ? '' : `<div class="panel"><h3>🔒 Tu acceso</h3><p style="color:var(--ink2)">Entraste con Google como <b>${esc(yo && yo.correo)}</b>.</p><p style="color:var(--ink3);font-size:13px">Solo entran los correos autorizados.</p></div>`}<form class="panel" id="fCl" ${token ? '' : 'hidden'}><h3>🔒 Cambiar contraseña</h3>
-    <label class="l">Contraseña actual</label><input class="in" type="password" id="k0" required>
-    <label class="l">Contraseña nueva (mínimo 6)</label><input class="in" type="password" id="k1" required minlength="6">
-    <label class="l">Repite la nueva</label><input class="in" type="password" id="k2" required minlength="6">
-    <button class="btn p full">Cambiar</button><div class="err" id="kErr"></div>
-    <p style="color:var(--ink3);font-size:13px">Al cambiarla se cierran las sesiones abiertas en otros dispositivos.</p></form>
+  const admin = !!(yo && yo.admin);
+  $('#vista').innerHTML = `<h2 class="t">Ajustes</h2><p class="sub">Acceso, copia de los datos y sesión.</p>
+  <div class="grid2"><div class="panel"><h3>🔒 Tu acceso</h3><p style="color:var(--ink2)">Entraste con Google como <b>${esc(yo && yo.correo)}</b>.</p><p style="color:var(--ink3);font-size:13px">Solo entran los correos autorizados.</p>
+    ${admin ? `<h3 style="margin-top:22px">👥 Personas con acceso</h3><div id="uLista" class="vacio">Cargando…</div>
+      <form id="fU" style="margin-top:12px"><div class="form"><div><label class="l" for="uNom">Nombre</label><input class="in" id="uNom" required></div>
+      <div><label class="l" for="uCor">Correo de Google (Gmail o de la empresa)</label><input class="in" id="uCor" type="email" required></div></div>
+      <button class="btn p full">Agregar persona</button><div class="err" id="uErr"></div>
+      <p style="color:var(--ink3);font-size:13px">La persona entra con «Entrar con Google» usando ese mismo correo.</p></form>` : ''}</div>
   <div class="panel"><h3>📥 Copia de los datos</h3><p style="color:var(--ink2)">Descarga un CSV para abrir en Excel o Google Sheets.</p>
     <div class="fila"><button class="btn" id="xE">Empresas (CSV)</button><button class="btn" id="xC">Contactos (CSV)</button><button class="btn" id="xA">Agenda (CSV)</button></div>
     <h3 style="margin-top:22px">🚪 Sesión</h3><button class="btn r" id="bSalir">Cerrar sesión en este dispositivo</button>
     <p style="color:var(--ink3);font-size:13px;margin-top:16px">${regs.length} registros en la base. Se actualiza solo cada minuto.</p></div></div>`;
-  $('#fCl').onsubmit = async e => { e.preventDefault(); if ($('#k1').value !== $('#k2').value) return $('#kErr').textContent = 'Las nuevas no coinciden.';
-    try { const t = await rpc('acrm_cambiar', { p_token: token, p_actual: $('#k0').value, p_nueva: $('#k1').value }); guardarToken(t, !!localStorage.getItem(LS)); toast('Contraseña cambiada'); e.target.reset(); $('#kErr').textContent=''; }
-    catch(er){ $('#kErr').textContent = er.codigo === 'clave_actual_mal' ? 'La contraseña actual no es correcta.' : 'No se pudo: ' + er.message; } };
   $('#bSalir').onclick = salir;
+  const pintaU = l => { $('#uLista').classList.remove('vacio'); $('#uLista').innerHTML = l.filter(u => u.activo).map(u => `<div class="item" style="cursor:default"><div class="it"><b>${esc(u.nombre || '')}</b><span>${esc(u.correo)}${u.admin ? ' · puede agregar personas' : ''}</span></div></div>`).join(''); };
+  if (admin) {
+    rpc('acrm_usuarios').then(pintaU).catch(() => { $('#uLista').textContent = 'No se pudo cargar la lista.'; });
+    $('#fU').onsubmit = async e => { e.preventDefault(); $('#uErr').textContent = '';
+      try { pintaU(await rpc('acrm_agregar_usuario', { p_correo: $('#uCor').value, p_nombre: $('#uNom').value })); toast('Persona agregada'); e.target.reset(); }
+      catch(er){ $('#uErr').textContent = er.codigo === 'correo_invalido' ? 'Ese correo no es válido.' : er.codigo === 'falta_nombre' ? 'Escribe el nombre.' : er.codigo === 'no_admin' ? 'Tu cuenta no puede agregar personas.' : 'No se pudo agregar: ' + er.message; } };
+  }
   $('#xE').onclick = () => csv('empresas', deTipo('empresa').map(r => ({...r, datos:{...r.datos, estado:r.datos.ciclo, formatos:(r.datos.formatos||[]).map(x => x==='Otro'&&r.datos.formato_otro?r.datos.formato_otro:x).join(', ')}})), ['nombre','etapa','prioridad','estado','responsable','industria','contactos','formatos','producto','descripcion','proximo_paso','proxima_fecha','historial','notas']);
   $('#xC').onclick = () => csv('contactos', deTipo('contacto'), ['nombre','estado','prioridad','perfil','referente','canal','telefono','correo','enfoque','proximo_paso','proxima_fecha','notas']);
   $('#xA').onclick = () => csv('agenda', deTipo('actividad').map(a => ({...a, datos:{...a.datos, relacionado: a.datos.ref?nombreRef(a.datos.ref):''}})), ['fecha','hora','tipo','titulo','relacionado','lugar','hecho','notas']);
