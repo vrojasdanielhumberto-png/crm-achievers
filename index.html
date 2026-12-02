@@ -192,6 +192,24 @@ select.in{padding:10px 12px;width:auto}
 .cal.falta{background:var(--amarf);color:#B45309}
 .cal.sin{background:var(--grisf);color:var(--gris)}
 .cal.rojo{background:var(--rojof);color:var(--rojo);white-space:normal}
+.semcab{display:flex;align-items:center;gap:8px;margin-bottom:10px;flex-wrap:wrap}.semcab b{font-size:16px;margin:0 6px;text-transform:capitalize}
+.semwrap{overflow-x:auto;-webkit-overflow-scrolling:touch}
+.semgrid{display:grid;grid-template-columns:52px repeat(7,minmax(112px,1fr));min-width:840px;border:1px solid var(--line);border-radius:12px;background:#fff;overflow:hidden}
+.semgrid .dh{padding:8px 4px;border-bottom:1px solid var(--line);border-left:1px solid var(--line);font-size:13px;font-weight:700;text-align:center;text-transform:capitalize;background:#F8FAFC}
+.semgrid .dh.hoy{background:var(--azulf);color:var(--azul)}
+.semgrid .ad{border-left:1px solid var(--line);border-bottom:1px solid var(--line);padding:4px;min-height:30px;display:flex;flex-direction:column;gap:3px;min-width:0}
+.semgrid .lab{font-size:11px;color:var(--ink3);padding:6px 4px;border-bottom:1px solid var(--line);text-align:right}
+.semgrid .horas{position:relative}
+.semgrid .horas span{position:absolute;right:6px;font-size:11px;color:var(--ink3);transform:translateY(-7px)}
+.semgrid .dcol{position:relative;border-left:1px solid var(--line);background:repeating-linear-gradient(to bottom,transparent 0,transparent 43px,var(--line) 43px,var(--line) 44px)}
+.semgrid .dcol.hoy{background-color:#FAFCFF}
+.semgrid .ev{position:absolute;border-radius:7px;padding:3px 6px;font-size:12px;line-height:1.25;overflow:hidden;cursor:pointer;background:#E6F0FF;border-left:3px solid var(--azul);color:#1E3A8A;box-shadow:0 1px 2px rgba(0,0,0,.06)}
+.semgrid .ev.emp{background:#E8F7EE;border-left-color:var(--verde);color:#14532D}
+.semgrid .ev:hover{z-index:3;box-shadow:0 4px 12px rgba(0,0,0,.15)}
+.semgrid .ev b{display:block;font-weight:700}
+.semgrid .chipd{font-size:11.5px;padding:2px 6px;border-radius:6px;background:var(--amarf);color:#92400E;cursor:pointer;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.semgrid .chipd.ev2{background:#E6F0FF;color:#1E3A8A}
+.semgrid .ahora{position:absolute;left:0;right:0;height:2px;background:var(--rojo);z-index:2}
 .res{margin-bottom:18px}.res h4{margin:12px 0 4px;font-size:14px;color:var(--ink2)}
 a.agendar{font-size:13px;font-weight:600;margin-left:6px;white-space:nowrap}
 .calrow{margin-top:6px;display:flex;flex-wrap:wrap;align-items:center;gap:4px}
@@ -287,7 +305,7 @@ const PRODUCTOS = ['JAM Lite','JAM Clásico','JAM Insider','Laboratorio Vivo','F
 const COL_ETAPA = {Lead:'#94A3B8',Contactado:'#60A5FA',Reunión:'#3B82F6',Propuesta:'#F59E0B',Negociación:'#F97316',Ganado:'#16A34A',Perdido:'#DC2626',Pausado:'#9CA3AF'};
 
 let token = null, regs = [], vistaAct = 'inicio', fichaId = null;
-const est = { emp: { ciclo:'activas', q:'', prior:'', etapa:'', resp:'', vista:'tabla', orden:'prior' }, con: { q:'', estado:'', prior:'', vista:'tabla' }, ag: { tipo:'' }, ini: { k:'activas', q:'' } };
+const est = { emp: { ciclo:'activas', q:'', prior:'', etapa:'', resp:'', vista:'tabla', orden:'prior' }, con: { q:'', estado:'', prior:'', vista:'tabla' }, ag: { tipo:'', sem:0 }, ini: { k:'activas', q:'' } };
 
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -351,7 +369,7 @@ async function gcCargar(){
     const j = await rpc('acrm_eventos', { p_token: token });
     GC.alcance = j.alcance; GC.actualizado = j.actualizado || '';
     GC.eventos = (j.eventos || []).map(e => { const d = new Date(e.inicio); return { id:e.id, titulo:e.titulo || '(sin título)', desc:e.desc || '', lugar:e.lugar || '',
-      fecha: e.todo_dia ? String(e.inicio).slice(0,10) : fechaBog(d), hora: e.todo_dia ? '' : horaBog(d), link:e.link,
+      fecha: e.todo_dia ? String(e.inicio).slice(0,10) : fechaBog(d), hora: e.todo_dia ? '' : horaBog(d), horaFin: e.todo_dia || !e.fin ? '' : horaBog(new Date(e.fin)), link:e.link,
       asis: e.asistentes || [], doms: (e.asistentes || []).map(a => a.split('@')[1] || '').filter(Boolean) }; });
     GC.cargado = GC.alcance !== 'contrasena' && !!GC.actualizado; GC.error = GC.alcance !== 'contrasena' && !GC.actualizado ? 'El calendario de Achievers Lab todavía no está conectado.' : '';
   } catch(e) { GC.error = 'No se pudo leer el calendario.'; }
@@ -426,6 +444,42 @@ function calEmp(r, corto){
   if (String(d.proximo_paso || '').startsWith(SIN_PROX)) return `<span class="cal sin">Sin próxima reunión · etapa ${esc(d.etapa || '—')}</span>`;
   if (!d.proximo_paso && !d.proxima_fecha) return '';
   return `${sinP.replace('margin-left:6px','margin-right:6px')}<span class="cal falta">Falta agendar${d.proxima_fecha ? ' · ' + fDia(d.proxima_fecha) : ''}</span><a class="agendar" href="${esc(linkAgendar('Achievers · ' + d.nombre, d.proximo_paso, d.proxima_fecha))}" target="_blank" rel="noopener">${corto ? 'Agendar' : 'Agendar en Calendar'}</a>`;
+}
+/* ----- Calendario semanal (lunes a domingo) ----- */
+const H0 = 7, H1 = 21, PXH = 44;
+function lunesDe(iso){ const d = new Date(iso + 'T12:00:00'); d.setDate(d.getDate() - (d.getDay() + 6) % 7); return d.toISOString().slice(0,10); }
+function sumaDias(iso, n){ const d = new Date(iso + 'T12:00:00'); d.setDate(d.getDate() + n); return d.toISOString().slice(0,10); }
+const aMin = t => { const [H, M] = String(t).split(':').map(Number); return H * 60 + (M || 0); };
+function empDeEvento(e){ for (const [id, l] of GC.porEmp) if (l.includes(e)) return porId(id); return null; }
+function semanaCal(lunes, conNav){
+  const dias = [...Array(7)].map((_, i) => sumaDias(lunes, i)), h = hoyISO();
+  const fin = new Date(dias[6] + 'T12:00:00'), ini = new Date(lunes + 'T12:00:00');
+  const titulo = ini.toLocaleDateString('es-CO', { day:'numeric', month:'short' }) + ' – ' + fin.toLocaleDateString('es-CO', { day:'numeric', month:'short', year:'numeric' });
+  const alto = (H1 - H0) * PXH;
+  let cab = '<div class="lab"></div>', ad = '<div class="lab">Todo el día</div>', cuerpo = `<div class="horas" style="height:${alto}px">${[...Array(H1 - H0)].map((_, i) => i ? `<span style="top:${i * PXH}px">${hora12(String(H0 + i).padStart(2,'0') + ':00').replace(':00','')}</span>` : '').join('')}</div>`;
+  dias.forEach(f => {
+    const d = new Date(f + 'T12:00:00'), esHoy = f === h;
+    cab += `<div class="dh ${esHoy ? 'hoy' : ''}">${d.toLocaleDateString('es-CO', { weekday:'short' })} ${d.getDate()}</div>`;
+    const evs = GC.eventos.filter(e => e.fecha === f);
+    const tareas = deTipo('actividad').filter(a => !a.datos.hecho && a.datos.fecha === f && !(a.datos.tipo === 'Reunión' && GC.cargado && evAct(a)));
+    ad += `<div class="ad">${evs.filter(e => !e.hora).map(e => { const r = empDeEvento(e); return `<div class="chipd ev2" ${r ? `data-id="${r.id}"` : `data-link="${esc(e.link)}"`} title="${esc(e.titulo)}">${esc(e.titulo)}</div>`; }).join('')}${tareas.map(a => `<div class="chipd" data-act="${a.id}" title="${esc(a.datos.titulo)}">${a.datos.hora ? hora12(a.datos.hora) + ' ' : ''}✅ ${esc(a.datos.titulo)}</div>`).join('')}</div>`;
+    const conH = evs.filter(e => e.hora).map(e => ({ e, s: aMin(e.hora), f: e.horaFin && aMin(e.horaFin) > aMin(e.hora) ? aMin(e.horaFin) : aMin(e.hora) + 60 })).sort((a, b) => a.s - b.s);
+    const carriles = []; conH.forEach(x => { let k = carriles.findIndex(fin => fin <= x.s); if (k < 0) { k = carriles.length; carriles.push(x.f); } else carriles[k] = x.f; x.k = k; });
+    const n = Math.max(1, carriles.length);
+    const ahora = esHoy ? aMin(ahoraHM()) : -1;
+    cuerpo += `<div class="dcol ${esHoy ? 'hoy' : ''}" style="height:${alto}px">${conH.map(x => {
+      const top = Math.max(0, (x.s - H0 * 60) / 60 * PXH), alt = Math.max(22, (Math.min(x.f, H1 * 60) - Math.max(x.s, H0 * 60)) / 60 * PXH - 2), r = empDeEvento(x.e);
+      return `<div class="ev ${r ? 'emp' : ''}" style="top:${Math.min(top, alto - 22)}px;height:${alt}px;left:calc(${x.k} * 100% / ${n} + 2px);width:calc(100% / ${n} - 4px)" ${r ? `data-id="${r.id}"` : `data-link="${esc(x.e.link)}"`} title="${esc(x.e.titulo + quienes(x.e))}"><b>${hora12(x.e.hora)}${x.e.horaFin ? '–' + hora12(x.e.horaFin) : ''}</b>${esc(x.e.titulo)}${r ? `<br><em style="font-style:normal;opacity:.8">${esc(r.datos.nombre)}</em>` : ''}</div>`; }).join('')}${ahora >= H0 * 60 && ahora <= H1 * 60 ? `<div class="ahora" style="top:${(ahora - H0 * 60) / 60 * PXH}px"></div>` : ''}</div>`;
+  });
+  return `${conNav ? `<div class="semcab"><button class="btn mini" data-sem="-1" aria-label="Semana anterior">‹</button><button class="btn mini" data-sem="0">Hoy</button><button class="btn mini" data-sem="1" aria-label="Semana siguiente">›</button><b>${titulo}</b></div>` : `<div class="semcab"><b>${titulo}</b></div>`}
+    ${!GC.cargado ? `<div class="vacio">${GC.alcance === 'contrasena' ? 'Entra con tu correo de Google para ver las reuniones.' : GC.error || 'Cargando el calendario…'}</div>` : ''}
+    <div class="semwrap"><div class="semgrid">${cab}${ad}${cuerpo}</div></div>
+    <p style="color:var(--ink3);font-size:13px;margin:8px 0 0">🟩 reunión con una empresa del CRM · 🟦 otra reunión de Achievers Lab · 🟨 tarea del CRM. Clic para abrir.</p>`;
+}
+function enlazarSemana(raiz){
+  raiz.querySelectorAll('.semgrid [data-id]').forEach(el => el.onclick = () => abrir(el.dataset.id));
+  raiz.querySelectorAll('.semgrid [data-link]').forEach(el => el.onclick = () => window.open(el.dataset.link, '_blank', 'noopener'));
+  raiz.querySelectorAll('.semgrid [data-act]').forEach(el => el.onclick = () => abrirAct(el.dataset.act));
 }
 function abrirSinProxima(id){
   const r = porId(id); if (!r) return; const d = r.datos;
@@ -600,7 +654,7 @@ function vInicio(){
   const detalles = {
     activas: ['Cuentas activas', activas.map(filaEmpCorta).join('') || '<div class="vacio">No hay cuentas activas.</div>'],
     conv: ['Contactos en conversación', conv.map(r => `<div class="item" data-id="${r.id}"><div class="it"><b>${esc(r.datos.nombre)}</b><div class="fila" style="gap:6px;margin-top:4px">${chip(r.datos.estado)}${chip(r.datos.prioridad,'pr')}</div>${r.datos.proximo_paso?`<span>${esc(r.datos.proximo_paso)}</span>`:''}</div></div>`).join('') || '<div class="vacio">Ningún contacto en conversación.</div>'],
-    semana: ['Reuniones de esta semana', semana.map(e => { const r = empDeEv(e); return `<a class="evc" style="display:block;text-decoration:none;color:inherit" href="${esc(e.link)}" target="_blank" rel="noopener"><b>${esc(e.titulo)}</b><span>${fLarga(e.fecha)}${e.hora?' · '+hora12(e.hora):''}${r?' · '+esc(r.datos.nombre):''}</span></a>`; }).join('') || '<div class="vacio">No hay reuniones esta semana.</div>'],
+    semana: ['Reuniones de esta semana', semanaCal(lunesDe(h), false)],
     actualizar: ['Próximos pasos por actualizar', porActualizar.map(filaEmpCorta).join('') || '<div class="vacio">Todo al día.</div>'],
     agendar: ['Por agendar en Google Calendar', porAgendar.map(filaEmpCorta).join('') || '<div class="vacio">Todo lo que tiene próximo paso ya está en Calendar.</div>']
   };
@@ -611,8 +665,8 @@ function vInicio(){
     <div class="kpis">
       ${kpi('activas','Cuentas activas',activas.length,'en compra o recompra')}
       ${kpi('conv','Contactos en conversación',conv.length,'en conversación o con reunión')}
-      ${kpi('actualizar','Por actualizar',porActualizar.length,'próximos pasos que ya pasaron', porActualizar.length ? 'var(--rojo)' : '')}
       ${GC.cargado ? kpi('semana','Reuniones esta semana',semana.length,'en el calendario de Achievers Lab') : ''}
+      ${kpi('actualizar','Por actualizar',porActualizar.length,'próximos pasos que ya pasaron', porActualizar.length ? 'var(--rojo)' : '')}
       ${GC.cargado ? kpi('agendar','Por agendar en Calendar',porAgendar.length,'cuentas activas sin reunión en Calendar', porAgendar.length ? '#B45309' : '') : ''}
     </div>
     ${fi.k && detalles[fi.k] ? `<div class="panel detalle"><h3>${detalles[fi.k][0]}</h3>${detalles[fi.k][1]}</div>` : ''}
@@ -795,11 +849,12 @@ function vAgenda(){
   const filaEv = e => { const r = empDeEv(e); return `<div class="ag"><span class="h">${e.hora?hora12(e.hora):'Todo el día'}</span><div class="it" ${r?`data-id="${r.id}"`:''}><b>${esc(e.titulo)}</b><span>${r?esc(r.datos.nombre):'Calendario de Achievers Lab'}${esc(quienes(e))}</span></div><a class="cal ok" href="${esc(e.link)}" target="_blank" rel="noopener">Abrir</a></div>`; };
   $('#vista').innerHTML = `<div class="fila"><h2 class="t esp">Agenda</h2><select class="in" id="ft"><option value="">Todo tipo</option>${TIPOS.map(t=>`<option ${f.tipo===t?'selected':''}>${t}</option>`).join('')}</select></div>
     <p class="sub">Las reuniones vienen del calendario de Achievers Lab; aquí también están las tareas del CRM.</p>
-    <div class="panel" style="margin-bottom:16px"><h3>📅 Próximas reuniones · calendario de Achievers Lab</h3>${!GC.cargado ? `<div class="vacio">${GC.alcance === 'contrasena' ? 'Entra con tu correo de Google para ver tus reuniones.' : GC.error || 'Cargando el calendario…'}</div>` :
-      (Object.keys(dias).slice(0,30).map(k => `<div class="dia"><h4>${k===h?'Hoy · ':''}${fLarga(k)}</h4>${dias[k].map(filaEv).join('')}</div>`).join('') || '<div class="vacio">No hay reuniones próximas.</div>')}</div>
+    <div class="panel" style="margin-bottom:16px"><h3>📅 Calendario de Achievers Lab</h3>${semanaCal(sumaDias(lunesDe(h), 7 * f.sem), true)}</div>
     <div class="panel" style="margin-bottom:16px"><h3>✅ Tareas y pendientes del CRM</h3>${prox.map(fila).join('') || '<div class="vacio">Nada pendiente.</div>'}</div>
     <div class="panel"><h3>✔️ Hechas recientes</h3>${hechas.map(fila).join('') || '<div class="vacio">Aún nada.</div>'}</div>`;
   $('#ft').onchange = e => { f.tipo = e.target.value; vAgenda(); };
+  $('#vista').querySelectorAll('[data-sem]').forEach(b => b.onclick = () => { const v = Number(b.dataset.sem); f.sem = v ? f.sem + v : 0; vAgenda(); });
+  enlazarSemana($('#vista'));
   $('#vista').querySelectorAll('[data-act]').forEach(el => el.onclick = () => abrirAct(el.dataset.act));
   $('#vista').querySelectorAll('.it[data-id]').forEach(el => el.onclick = () => abrir(el.dataset.id));
   $('#vista').querySelectorAll('[data-ok]').forEach(el => el.onchange = async () => { const a = porId(el.dataset.ok); a.datos.hecho = el.checked; try { await guardar(a); } catch {} vAgenda(); });
